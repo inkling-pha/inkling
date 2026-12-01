@@ -22,6 +22,7 @@ from rag.corpus import (
     keep_sections,
     load_chunks,
     manifest,
+    missing_exclusions,
     paper_text,
 )
 from rag.retriever import best_window, score_chunks, terms, to_evidence, top_per_doc
@@ -149,6 +150,26 @@ def test_excluded_passages_are_not_indexed(tmp_path, monkeypatch):
 
 def test_exclusions_name_manifest_docs():
     assert set(EXCLUDE) <= {r["doc_id"] for r in manifest()}
+
+
+@pytest.mark.skipif(
+    not any(corpus.CORPUS_DIR.glob("*.json")), reason="corpus not fetched (python -m rag.corpus)"
+)
+def test_every_exclude_span_is_in_the_fetched_corpus():
+    # Fails if a page changed since review or an EXCLUDE entry has a typo: fix EXCLUDE.
+    assert missing_exclusions() == []
+
+
+def test_fetch_keeps_the_reviewed_copy_when_an_exclude_span_is_gone(tmp_path, monkeypatch):
+    row = {"doc_id": "doc0", "org": "X", "title": "T", "url": "u", "doc_type": "page"}
+    old = tmp_path / "doc0.json"
+    old.write_text('{"text": "reviewed copy"}', encoding="utf-8")
+    monkeypatch.setattr(corpus, "manifest", lambda: [row])
+    monkeypatch.setattr(corpus, "fetch_text", lambda row, robots: ("T", "reworded page " * 50))
+    monkeypatch.setattr(corpus, "EXCLUDE", {"doc0": [("Old passage", "ends here.")]})
+    status = corpus.fetch_all(tmp_path)
+    assert status["doc0"].startswith("needs review")
+    assert old.read_text(encoding="utf-8") == '{"text": "reviewed copy"}'
 
 
 def test_top_per_doc_caps_each_document_and_fills_k_from_the_rest():
