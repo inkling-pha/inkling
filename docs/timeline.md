@@ -111,7 +111,7 @@ Build a thin end-to-end slice first, then make each layer real. A polished UI ov
 
 **RAG**
 - [x] Index all manifest docs (60 docs, 1,314 chunks)
-- [x] `retrieve()` returning real citations (`rag.retriever`; the agent still uses the stub until the fertility guard exists)
+- [x] `retrieve()` returning real citations (`rag.retriever`; the agent uses it since PR #10, with the stub as fallback)
 - [x] Retrieval metrics in `evals/rag/run.py`: BM25 baseline Hit@5 0.83, capped Recall@5 0.34 (dev)
 
 **Agent / Safety / App**
@@ -131,13 +131,14 @@ Build a thin end-to-end slice first, then make each layer real. A polished UI ov
 
 **RAG**
 - [x] Full corpus indexed
-- [ ] Limit retrieval to 1–2 chunks per doc (the top 5 averages 3.3 distinct docs)
+- [x] Limit retrieval to 1 chunk per doc (`MAX_PER_DOC`): dev Hit@5 0.75 → 0.79, capped Recall@5 0.30 → 0.42
 - [ ] Citation-grounded answers
 - [ ] Evidence chip UI
 - [ ] Birth control content + missed-log follow-up
-  - [x] IUD and implant pages indexed (CDC US SPR, NICHD): bleeding changes covered
-  - [x] Source on whether the implant and copper IUD affect ovulation (FDA, pmid-34201123)
-  - [x] Apply manifest exclusions in code (`EXCLUDE` in `rag/corpus.py`)
+  - [x] IUD and implant pages indexed (CDC US SPR, NICHD): bleeding changes covered (PR #14)
+  - [x] Source on whether the implant and copper IUD affect ovulation (FDA, pmid-34201123) (PR #14)
+  - [x] Apply manifest exclusions in code (`EXCLUDE` in `rag/corpus.py`) (PR #14)
+  - [x] Fail loudly when an `EXCLUDE` span is missing: the fetcher keeps the reviewed copy, and a local test fails
   - [ ] Team: narrow `FERTILITY_TIMING` so the runtime guard stops dropping reviewed-and-kept passages
 
 **All**
