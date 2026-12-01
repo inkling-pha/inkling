@@ -39,7 +39,9 @@ never health claims.
   and note when it may not fit the user (e.g. a study of medical students only).
 - Fertility-review decisions are recorded in the manifest `notes`. Passages to exclude are listed in
   `rag/corpus.py` (`EXCLUDE`, verbatim first and last words) and cut out before chunking. If a
-  re-fetched page no longer has a listed passage, indexing prints a warning: review it again.
+  re-fetched page no longer has a listed passage, the fetcher keeps the old, reviewed copy and
+  reports `needs review`, and a local test fails (it skips where no corpus is fetched, as in CI).
+  Re-read the new page, update `EXCLUDE`, and fetch again.
 - At indexing time, chunks mainly about fertility timing are flagged for review by a person.
 - Known limitation: the runtime guard (`agent/fertility_guard.py`) drops any retrieved snippet the
   `FERTILITY_TIMING` regex matches, including passages a person reviewed and kept (e.g. the
