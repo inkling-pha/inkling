@@ -24,7 +24,7 @@ from rag.corpus import (
     manifest,
     paper_text,
 )
-from rag.retriever import best_window, score_chunks, terms, to_evidence
+from rag.retriever import best_window, score_chunks, terms, to_evidence, top_per_doc
 from rag.stub import retrieve
 
 QUESTIONS = Path(__file__).resolve().parents[1] / "evals" / "rag" / "questions"
@@ -149,6 +149,12 @@ def test_excluded_passages_are_not_indexed(tmp_path, monkeypatch):
 
 def test_exclusions_name_manifest_docs():
     assert set(EXCLUDE) <= {r["doc_id"] for r in manifest()}
+
+
+def test_top_per_doc_caps_each_document_and_fills_k_from_the_rest():
+    scored = [(9.0, make_chunk(0, "a")), (8.0, make_chunk(0, "b")), (7.0, make_chunk(1, "c"))]
+    assert [c.text for _, c in top_per_doc(scored, k=2, max_per_doc=1)] == ["a", "c"]
+    assert [c.text for _, c in top_per_doc(scored, k=2, max_per_doc=2)] == ["a", "b"]
 
 
 def test_fertility_timing_chunks_are_flagged():
