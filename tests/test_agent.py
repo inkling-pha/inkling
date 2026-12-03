@@ -406,6 +406,19 @@ def test_llm_without_key_or_model_is_unavailable(monkeypatch):
         llm.chat_json("s", "u")
 
 
+def test_reasoning_effort_is_sent_only_when_set():
+    from agent.llm import request_body
+
+    assert request_body("gpt-5.1", "s", "u", "low")["reasoning_effort"] == "low"
+    for empty in (None, ""):  # gpt-4.1 rejects the field, so it's left out
+        assert "reasoning_effort" not in request_body("gpt-4.1", "s", "u", empty)
+
+
+def test_prompt_fences_the_passages_as_data():
+    prompt = answer_mod._prompt("q", _chunks(), [])
+    assert prompt.index("<passages>") < prompt.index("[c1]") < prompt.index("</passages>")
+
+
 def test_router_uses_the_llm_answer_and_cites_only_what_it_used(monkeypatch):
     chunks = _chunks()
     monkeypatch.setattr(router, "live_retrieve", lambda *a, **k: chunks)

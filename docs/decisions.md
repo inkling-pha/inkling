@@ -17,7 +17,7 @@ How this log works:
 | D5 | Red flags | proposed / open | Rules before the LLM. Rule list still open |
 | D6 | Fallbacks | decided | Every outside dependency has a visible fallback |
 | D7 | Agent modes | decided | Education and summary. Routing in D30 |
-| D8 | LLM provider | decided | OpenAI. Model still open |
+| D8 | LLM provider and model | decided | OpenAI, gpt-5.1 with low reasoning effort. gpt-4.1 as the fallback |
 | D9 | App framework | decided | Streamlit |
 | D10 | Environment | decided | venv + requirements.txt |
 | D11 | (merged) | | Merged into D18 |
@@ -115,8 +115,14 @@ How this log works:
 - **Clinician summary:** proposed in D33.
 
 ### D8. LLM provider: OpenAI, a personal key per person
-- **Date:** 2026-10-24 · **Status:** decided. Model name still open.
+- **Date:** 2026-10-24, model added 2026-12-02 · **Status:** decided.
 - **Why:** Everyone already has access.
+- **Model:** `gpt-5.1` with `reasoning_effort` low (`OPENAI_MODEL=gpt-5.1`,
+  `OPENAI_REASONING_EFFORT=low` in `.env`). Grace tried gpt-4.1 and gpt-5.1 live on PR #15. 4.1 is
+  noticeably faster, but 5.1 should reason better once the context card (D14) is in. Low effort
+  keeps it closer to 4.1's speed, which matters with the 20 s timeout plus one regeneration (D31).
+- **Fallback:** if 5.1 is still too slow at the mock demo, switch to `gpt-4.1` in `.env` and leave
+  `OPENAI_REASONING_EFFORT` empty (4.1 rejects it). No code change needed.
 
 ### D9. App framework: Streamlit
 - **Date:** 2026-10-24 · **Status:** decided
