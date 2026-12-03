@@ -78,6 +78,39 @@ def featurize(delta_row: dict[str, float | None]) -> list[float]:
 
 FEATURE_NAMES = [n for f in FEATURES for n in (f, f"{f}_missing")]
 
+WINSORIZE_LOWER = 0.01
+WINSORIZE_UPPER = 0.99
+_IS_DELTA = [i % 2 == 0 for i in range(len(FEATURE_NAMES))]  # odd indices are the missing flags
+
+
+def _winsorize_bounds(X: list[list[float]]) -> tuple[list[float | None], list[float | None]]:
+    """1st/99th percentile of each delta feature's *observed* (non-imputed) values in this
+    training set — clips sensor glitches (a device hiccup reading 0 or 90 BPM) without needing a
+    robust loss function, which plain logistic regression doesn't have. Rows where that signal was
+    missing (imputed 0, flagged) are excluded so they can't pull the bounds toward 0. Missing-flag
+    columns, and any feature with no observed values at all, pass through unclipped (None)."""
+    d = len(X[0])
+    lo: list[float | None] = [None] * d
+    hi: list[float | None] = [None] * d
+    for i in range(d):
+        if not _IS_DELTA[i]:
+            continue
+        observed = sorted(row[i] for row in X if row[i + 1] == 0.0)
+        if not observed:
+            continue
+        n = len(observed)
+        lo[i] = observed[max(0, int(WINSORIZE_LOWER * (n - 1)))]
+        hi[i] = observed[min(n - 1, int(WINSORIZE_UPPER * (n - 1)))]
+    return lo, hi
+
+
+def _winsorize(
+    row: list[float], lo: list[float | None] | None, hi: list[float | None] | None
+) -> list[float]:
+    if lo is None or hi is None:
+        return row
+    return [x if lo[i] is None else min(hi[i], max(lo[i], x)) for i, x in enumerate(row)]
+
 
 @dataclass(frozen=True)
 class Model:
@@ -85,8 +118,11 @@ class Model:
     bias: float
     means: list[float]
     scales: list[float]  # standard deviations from training; never 0 (see _standardize)
+    clip_lo: list[float | None] | None = None  # winsorize bounds from training; None = no clipping
+    clip_hi: list[float | None] | None = None
 
     def predict_proba(self, x: list[float]) -> float:
+        x = _winsorize(x, self.clip_lo, self.clip_hi)
         z = self.bias + sum(
             w * (xi - m) / s
             for w, xi, m, s in zip(self.weights, x, self.means, self.scales, strict=True)
@@ -97,13 +133,22 @@ class Model:
         """A few floats, not participant data — still don't commit this until D15's DUA
         question is answered. See this module's docstring."""
         return json.dumps(
-            {"weights": self.weights, "bias": self.bias, "means": self.means, "scales": self.scales}
+            {
+                "weights": self.weights,
+                "bias": self.bias,
+                "means": self.means,
+                "scales": self.scales,
+                "clip_lo": self.clip_lo,
+                "clip_hi": self.clip_hi,
+            }
         )
 
     @staticmethod
     def from_json(text: str) -> Model:
         d = json.loads(text)
-        return Model(d["weights"], d["bias"], d["means"], d["scales"])
+        return Model(
+            d["weights"], d["bias"], d["means"], d["scales"], d.get("clip_lo"), d.get("clip_hi")
+        )
 
 
 def _standardize(xs: list[list[float]]) -> tuple[list[float], list[float]]:
@@ -120,9 +165,14 @@ def train(
     lr: float = LEARNING_RATE,
     epochs: int = EPOCHS,
 ) -> Model:
-    """Logistic regression, batch gradient descent, L2 on the weights (not the bias)."""
+    """Logistic regression, batch gradient descent, L2 on the weights (not the bias). Winsorizes
+    each delta feature to its train-only 1st/99th percentile first (see _winsorize_bounds) —
+    small-N here (a few hundred people) means one sensor glitch can otherwise dominate the
+    gradient, since cross-entropy loss has no built-in robustness to outliers in x."""
     if len(X) != len(y) or not X:
         raise ValueError("train needs at least one row, X and y the same length")
+    clip_lo, clip_hi = _winsorize_bounds(X)
+    X = [_winsorize(row, clip_lo, clip_hi) for row in X]
     n, d = len(X), len(X[0])
     means, scales = _standardize(X)
     standardized = [[(row[i] - means[i]) / scales[i] for i in range(d)] for row in X]
@@ -137,7 +187,7 @@ def train(
             grad_b += error
         weights = [w - lr * (grad_w[i] / n + l2 * w / n) for i, w in enumerate(weights)]
         bias -= lr * grad_b / n
-    return Model(weights, bias, means, scales)
+    return Model(weights, bias, means, scales, clip_lo, clip_hi)
 
 
 def predict_days(

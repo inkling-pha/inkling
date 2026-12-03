@@ -7,7 +7,15 @@ rule detector's own grid search) — the test split never feeds back into either
 
 v1 (fixed threshold 0.5) scored worse than the rules mainly on sensitivity (0.21 vs the rules'
 0.67): a flat 0.5 threshold under-calls the minority class (33.5% of days are luteal in train).
-This grid picks the threshold that actually maximizes balanced accuracy on train instead.
+
+v2 picked the threshold that maximizes balanced accuracy on train — but scoring a candidate on
+the exact data it was fit on always favors less regularization (whichever model memorizes train
+best "wins"), which is a bigger risk with only ~27 train people. v3 (this version) picks L2 and
+the threshold by k-fold cross-validation over train *people* instead (evals/signals/cv.py, shared
+with run_phase_tree.py so both models use identical folds): each candidate is scored on people it
+wasn't fit on, and the final model is refit on the whole of train at whichever L2 won. Falls back
+to v2's train-scoring if there are too few train people to fold meaningfully (fine for unit tests
+on a couple of synthetic people; never happens on real data).
 
 Needs your own mcPHASES download (D18). Prints aggregates only — counts, rates, a few trained
 weights (not participant rows). Don't commit the printed weights into the app until D15's DUA
@@ -17,6 +25,7 @@ question (may trained weights be shipped?) is answered; see signals/phase_model.
 import json
 from collections import defaultdict
 
+from evals.signals import cv
 from evals.signals.run import bootstrap, detection_lag, is_test, score, tally
 from signals import mcphases_records as mr
 from signals import phase_model as pm
@@ -55,18 +64,8 @@ def _labels_for(users: dict, labels: dict) -> dict:
     return {k: v for k, v in labels.items() if k[0] in users}
 
 
-def _best_l2_and_threshold(train_users: dict, train_labels: dict, train_X: list, train_y: list):
-    """Highest train balanced accuracy with coverage >= MIN_COVERAGE, else highest regardless."""
-    candidates = []
-    for l2 in L2_GRID:
-        model = pm.train(train_X, train_y, l2=l2)
-        for threshold in THRESHOLD_GRID:
-            preds = _predict_all(train_users, model, threshold)
-            s = score(preds, train_labels)
-            candidates.append((l2, threshold, model, s))
-    eligible = [c for c in candidates if (c[3]["coverage"] or 0) >= MIN_COVERAGE] or candidates
-    l2, threshold, model, train_score = max(eligible, key=lambda c: c[3]["balanced_accuracy"])
-    return l2, threshold, model, train_score
+def _fit(X: list, y: list, l2: float) -> pm.Model:
+    return pm.train(X, y, l2=l2)
 
 
 def main() -> dict:
@@ -82,9 +81,18 @@ def main() -> dict:
     }
 
     train_labels = _labels_for(by_split["train"], labels)
-    train_X, train_y = _training_rows(by_split["train"], labels)
-    best_l2, best_threshold, model, train_score = _best_l2_and_threshold(
-        by_split["train"], train_labels, train_X, train_y
+    train_X, train_y = _training_rows(by_split["train"], train_labels)
+    best_l2, best_threshold, model, train_score, cv_info = cv.select(
+        by_split["train"],
+        person,
+        train_labels,
+        L2_GRID,
+        THRESHOLD_GRID,
+        _fit,
+        _training_rows,
+        _predict_all,
+        score,
+        MIN_COVERAGE,
     )
 
     test_preds = _predict_all(by_split["test"], model, best_threshold)
@@ -102,6 +110,7 @@ def main() -> dict:
         "train_luteal_share": round(sum(train_y) / len(train_y), 3) if train_y else None,
         "best_l2": best_l2,
         "best_threshold": best_threshold,
+        "cv": cv_info,
         "train": train_score,
         "model_weights": dict(zip(pm.FEATURE_NAMES, model.weights, strict=True)),
         "test": score(test_preds, test_labels),
