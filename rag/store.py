@@ -1,0 +1,179 @@
+"""The trusted corpus in DuckDB (D40): three tables with keys, and retrieval as one SQL query.
+
+Build after fetching (python -m rag.corpus), from the repo root: python -m rag.store
+It reads rag/manifest.csv and the fetch cache in data/raw/corpus/, and writes data/rag.duckdb
+(gitignored). Run it online once: it installs DuckDB's full-text search extension, which
+retrieval then loads from the local cache, offline. Stop the app while it runs.
+
+The store isn't checked against the manifest or the cache: after a fetch or a manifest change,
+rebuild it, or retrieval keeps using the old copy.
+"""
+
+import json
+from pathlib import Path
+
+from rag.corpus import CORPUS_DIR, REPO_ROOT, Chunk, load_chunks, manifest
+
+try:
+    import duckdb
+except ImportError:  # requirements not reinstalled since D40: retrieval uses in-memory BM25
+    duckdb = None
+
+DB_PATH = REPO_ROOT / "data" / "rag.duckdb"
+INSTALL_HINT = "duckdb is not installed. Run: pip install -r requirements.txt"
+# BM25 parameters, the same as the in-memory retriever's (DuckDB's default k is 1.2).
+K1 = 1.5
+B = 0.75
+
+# Child tables reference their parent, so rows are deleted child first (DuckDB has no CASCADE).
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS documents (
+    doc_id     VARCHAR PRIMARY KEY,
+    source_org VARCHAR NOT NULL,
+    title      VARCHAR NOT NULL,
+    url        VARCHAR NOT NULL CHECK (url LIKE 'https://%'),
+    doc_type   VARCHAR NOT NULL CHECK (doc_type IN ('page', 'research', 'device_docs')),
+    license    VARCHAR NOT NULL
+               CHECK (license IN ('public domain', 'CC BY', 'CC BY-NC', 'CC BY 4.0')),
+    fetched_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chunks (
+    chunk_id VARCHAR PRIMARY KEY,  -- '<doc_id>#<position>'
+    doc_id   VARCHAR NOT NULL REFERENCES documents (doc_id),
+    position INTEGER NOT NULL CHECK (position >= 0),
+    heading  VARCHAR,              -- section heading, filled later (D40); NULL for now
+    text     VARCHAR NOT NULL CHECK (length(text) > 0),
+    UNIQUE (doc_id, position)
+);
+CREATE TABLE IF NOT EXISTS embeddings (
+    chunk_id    VARCHAR NOT NULL REFERENCES chunks (chunk_id),
+    embed_model VARCHAR NOT NULL,
+    text_hash   VARCHAR NOT NULL,  -- md5 of the text that was embedded
+    embedding   FLOAT[1536] NOT NULL,
+    PRIMARY KEY (chunk_id, embed_model)
+);
+"""
+
+# BM25 over the full-text index, then the best chunk of each document, then the top k.
+SEARCH = """
+WITH scored AS (
+    SELECT chunk_id, doc_id, position, text,
+           fts_main_chunks.match_bm25(chunk_id, $query, k := $k1, b := $b) AS bm25
+    FROM chunks
+),
+ranked AS (
+    SELECT *, row_number() OVER (PARTITION BY doc_id ORDER BY bm25 DESC, position) AS rank_in_doc
+    FROM scored
+    WHERE bm25 IS NOT NULL  -- NULL: the chunk shares no word with the query
+)
+SELECT r.bm25, r.doc_id, r.chunk_id, d.source_org, d.title, d.url, r.text, r.position
+FROM ranked AS r
+JOIN documents AS d USING (doc_id)
+WHERE r.rank_in_doc <= $max_per_doc
+ORDER BY r.bm25 DESC, r.chunk_id
+LIMIT $k
+"""
+
+
+class StoreUnavailable(Exception):
+    """The store can't be searched: duckdb not installed, no store built, or a DuckDB error."""
+
+
+def documents(corpus_dir: Path = CORPUS_DIR) -> list[tuple]:
+    """One documents row per manifest doc that has been fetched."""
+    rows = []
+    for row in manifest():
+        path = corpus_dir / f"{row['doc_id']}.json"
+        if path.exists():
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            rows.append(
+                (
+                    row["doc_id"],
+                    doc["source_org"],
+                    doc["title"],
+                    doc["url"],
+                    row["doc_type"],
+                    row["license"],
+                    doc["fetched_at"],
+                )
+            )
+    return rows
+
+
+def build(db_path: Path = DB_PATH, corpus_dir: Path = CORPUS_DIR) -> dict[str, int]:
+    """Rebuild the tables from the manifest and fetch cache, keeping still-valid embeddings.
+
+    The load and the full-text index run in one transaction, so a failure leaves the previous
+    store as it was.
+    """
+    if duckdb is None:
+        raise RuntimeError(INSTALL_HINT)
+    docs = documents(corpus_dir)
+    chunks = [(c.chunk_id, c.doc_id, c.position, None, c.text) for c in load_chunks(corpus_dir)]
+    if not chunks:
+        raise RuntimeError("Corpus is empty. Run: python -m rag.corpus")
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with duckdb.connect(str(db_path)) as con:
+        con.execute("INSTALL fts")
+        con.execute("LOAD fts")
+        con.execute("BEGIN")
+        try:
+            con.execute(SCHEMA)
+            con.execute("CREATE TEMP TABLE old_embeddings AS SELECT * FROM embeddings")
+            con.execute("DROP TABLE embeddings")
+            con.execute("DROP TABLE chunks")
+            con.execute("DROP TABLE documents")
+            con.execute(SCHEMA)
+            con.executemany("INSERT INTO documents VALUES (?, ?, ?, ?, ?, ?, ?)", docs)
+            con.executemany("INSERT INTO chunks VALUES (?, ?, ?, ?, ?)", chunks)
+            # A vector stays only if its chunk still exists with the same text.
+            con.execute(
+                """
+                INSERT INTO embeddings
+                SELECT o.* FROM old_embeddings AS o
+                JOIN chunks AS c USING (chunk_id)
+                WHERE o.text_hash = md5(c.text)
+                """
+            )
+            # The full-text index doesn't follow table changes: rebuild it after every load.
+            con.execute(
+                "PRAGMA create_fts_index('chunks', 'chunk_id', 'text', "
+                "stemmer = 'porter', stopwords = 'english', overwrite = 1)"
+            )
+            con.execute("COMMIT")
+        except Exception:
+            con.execute("ROLLBACK")
+            raise
+        return {
+            table: con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+            for table in ("documents", "chunks", "embeddings")
+        }
+
+
+def search(
+    query: str, k: int, max_per_doc: int, db_path: Path | None = None
+) -> list[tuple[float, Chunk]]:
+    """Top-k (BM25 score, chunk) pairs, at most max_per_doc per document.
+
+    Raises StoreUnavailable when the store can't be searched, so the caller can fall back.
+    """
+    path = db_path or DB_PATH
+    if duckdb is None:
+        raise StoreUnavailable(INSTALL_HINT)
+    if not path.exists():
+        raise StoreUnavailable(f"No RAG store at {path}. Run: python -m rag.store")
+    params = {"query": query, "k1": K1, "b": B, "max_per_doc": max_per_doc, "k": k}
+    try:
+        with duckdb.connect(str(path), read_only=True) as con:
+            con.execute("LOAD fts")
+            cursor = con.execute(SEARCH, params)
+            names = [column[0] for column in cursor.description]
+            rows = [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+    except duckdb.Error as err:
+        raise StoreUnavailable(str(err)) from err
+    # Columns map to Chunk fields by name, so reordering the SELECT can't swap title and url.
+    return [(row.pop("bm25"), Chunk(**row)) for row in rows]
+
+
+if __name__ == "__main__":
+    print(json.dumps(build(), indent=2))

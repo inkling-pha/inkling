@@ -156,6 +156,7 @@ class Chunk:
     title: str
     url: str
     text: str
+    position: int = 0  # order within its document
 
 
 class _Text(HTMLParser):
@@ -435,6 +436,7 @@ def load_chunks(corpus_dir: Path = CORPUS_DIR) -> list[Chunk]:
                     title=doc["title"],
                     url=doc["url"],
                     text=chunk,
+                    position=i,
                 )
             )
     return chunks

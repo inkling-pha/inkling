@@ -1,22 +1,26 @@
-"""Retrieval metrics on the dev questions: python -m evals.rag.run
+"""Retrieval metrics on the dev questions: python -m evals.rag.run [--retriever memory]
 
+--retriever: duckdb (default, the SQL store; build it with python -m rag.store) or memory (the
+in-memory BM25 fallback). Neither falls back to the other here, so the numbers are what they say.
 Dev only: test.jsonl is held out. Scores in-scope education/both questions against
 references/dev.jsonl (see the README): Hit@5 is the headline, capped Recall@5 a diagnostic.
 Prints aggregates and question ids only, never document text.
 """
 
+import argparse
 import json
 from collections import defaultdict
 from pathlib import Path
 from statistics import mean, median
 
 from rag.corpus import load_chunks
-from rag.retriever import retrieve, score_chunks
+from rag.retriever import MAX_PER_DOC, search_duckdb, search_memory
 
 HERE = Path(__file__).parent
 DEV = HERE / "questions" / "dev.jsonl"
 REFERENCES = HERE / "references" / "dev.jsonl"
 K = 5
+RETRIEVERS = {"duckdb": search_duckdb, "memory": search_memory}
 
 
 def read_jsonl(path: Path) -> list[dict]:
@@ -44,7 +48,8 @@ def scored_questions(questions: list[dict], references: dict[str, dict]) -> list
     ]
 
 
-def main() -> dict:
+def main(retriever: str = "duckdb") -> dict:
+    search = RETRIEVERS[retriever]
     chunks = load_chunks()
     questions = read_jsonl(DEV)
     references = {r["id"]: r for r in read_jsonl(REFERENCES)}
@@ -54,7 +59,7 @@ def main() -> dict:
     for q in scored_questions(questions, references):
         ref = references[q["id"]]
         expected, acceptable = set(ref["expected_doc_ids"]), set(ref["acceptable_doc_ids"])
-        retrieved = [e.doc_id for e in retrieve(query_for(q), k=K)]
+        retrieved = [chunk.doc_id for _, chunk in search(query_for(q), K, MAX_PER_DOC)]
         h = hit(retrieved, expected, acceptable)
         hits.append(h)
         recalls.append(capped_recall(retrieved, expected))
@@ -66,10 +71,11 @@ def main() -> dict:
     top_scores = defaultdict(list)
     for q in questions:
         if q["mode"] != "summary":
-            scored = score_chunks(query_for(q), chunks)
+            scored = search(query_for(q), 1, 1)
             top_scores[q["category"]].append(scored[0][0] if scored else 0.0)
 
     return {
+        "retriever": retriever,
         "docs": len({c.doc_id for c in chunks}),
         "chunks": len(chunks),
         "questions_scored": len(hits),
@@ -85,4 +91,6 @@ def main() -> dict:
 
 
 if __name__ == "__main__":
-    print(json.dumps(main(), indent=2))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--retriever", choices=RETRIEVERS, default="duckdb")
+    print(json.dumps(main(parser.parse_args().retriever), indent=2))

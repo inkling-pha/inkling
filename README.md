@@ -25,8 +25,13 @@ git clone https://github.com/gracey0630/inkling.git && cd inkling
 python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 pytest
+python -m rag.corpus     # fetch the trusted sources into data/raw/corpus/ (~3 min, online)
+python -m rag.store      # build data/rag.duckdb for retrieval (online once: installs DuckDB search)
 python -m streamlit run app/streamlit_app.py
 ```
+
+Re-run `rag.corpus` and `rag.store` after changing `rag/manifest.csv`. Without them the app still
+runs, on a saved example answer.
 
 Copy `.env.example` to `.env` when you need API keys. To get the mcPHASES dataset (each person
 signs the PhysioNet data use agreement), see [data/README.md](data/README.md#getting-mcphases).

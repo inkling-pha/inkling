@@ -210,6 +210,7 @@ Build a thin end-to-end slice first, then make each layer real. A polished UI ov
 **RAG**
 - [x] Full corpus indexed
 - [x] Limit retrieval to 1 chunk per doc (`MAX_PER_DOC`): dev Hit@5 0.75 → 0.79, capped Recall@5 0.30 → 0.42
+- [ ] Corpus, chunks and embeddings in DuckDB with a schema; retrieval as SQL (D40): in review. Dev Hit@5 0.75, capped Recall@5 0.42 (in-memory BM25: 0.79 / 0.42)
 - [ ] Citation-grounded answers
 - [ ] Evidence chip UI
 - [ ] Birth control content + missed-log follow-up

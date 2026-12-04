@@ -49,6 +49,26 @@ never health claims.
   know". Narrowing the regex is proposed for the team.
 - Only documents in the manifest are indexed; links found on pages are never followed.
 
+## Store (D40)
+
+- `python -m rag.corpus` fetches into `data/raw/corpus/` (the cache). `python -m rag.store` then
+  builds `data/rag.duckdb` from the manifest and the cache, with the exclusions already cut.
+  Run it online once per machine: it installs DuckDB's `fts` extension, which retrieval then
+  loads offline.
+- Re-run `python -m rag.store` after every fetch or manifest change. Nothing checks that the store
+  matches the cache, so a stale store keeps answering from the old copy.
+- DuckDB's full-text search tokenizes differently from the in-memory BM25: it uses the Porter
+  stemmer, an English stopword list of about 570 words (it drops "last", "first", "again", "new",
+  "usually") and drops digits. On dev, our stopword list or no stemming did no better (Hit@5 0.71–0.75).
+- SQL BM25 scores dev Hit@5 0.75 vs 0.79 for the in-memory BM25 (capped Recall@5 0.42 for both;
+  one question of 24, and each misses different ones). We switched anyway: recall is the same,
+  and hybrid retrieval (D37) is built on the SQL store. The hybrid numbers are what decide.
+- If the store can't be used (duckdb not installed, no store built, a DuckDB error), retrieval
+  falls back to the in-memory BM25 and logs a warning. Because the tokenizers differ, the fallback
+  can rank different documents for the same question.
+- The fetch cache keeps text only, not which lines were headings, so `chunks.heading` is empty
+  for now.
+
 ## Access notes
 
 - Check each site's robots.txt before fetching, and wait between requests. Identify the fetcher

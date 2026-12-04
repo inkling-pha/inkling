@@ -4,11 +4,12 @@ from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
+import duckdb
 import pytest
 
 from contracts import Evidence
 from evals.rag.run import capped_recall, hit
-from rag import corpus
+from rag import corpus, retriever, store
 from rag.corpus import (
     EXCLUDE,
     MAX_WORDS,
@@ -308,3 +309,121 @@ def test_hit_counts_acceptable_docs_and_recall_counts_only_expected():
     assert hit(retrieved, {"b"}, set()) == 0
     assert capped_recall(retrieved, {"a", "b"}) == 0.5
     assert capped_recall(retrieved, {"a", "b", "c", "d", "e", "f", "g"}) == 1 / 5
+
+
+def write_corpus(corpus_dir: Path, texts: dict[str, str]) -> None:
+    """Fetch-cache files for manifest docs, as rag.corpus would write them."""
+    rows = {r["doc_id"]: r for r in manifest()}
+    for doc_id, text in texts.items():
+        doc = {
+            "doc_id": doc_id,
+            "source_org": rows[doc_id]["org"],
+            "title": "T",
+            "url": rows[doc_id]["url"],
+            "text": text,
+            "fetched_at": "2026-12-01T00:00:00+00:00",
+        }
+        (corpus_dir / f"{doc_id}.json").write_text(json.dumps(doc), encoding="utf-8")
+
+
+@pytest.fixture
+def two_docs(tmp_path):
+    """A store built from two manifest docs. The first is long enough for two chunks."""
+    first, second = [r["doc_id"] for r in manifest() if r["doc_id"] not in EXCLUDE][:2]
+    write_corpus(
+        tmp_path,
+        {
+            first: "heavy bleeding soaking a pad\n" + "filler words " * MAX_WORDS + "\nheavy",
+            second: "a late period can have many causes",
+        },
+    )
+    db = tmp_path / "rag.duckdb"
+    counts = store.build(db, tmp_path)
+    return db, tmp_path, first, second, counts
+
+
+def test_store_loads_documents_and_chunks(two_docs):
+    db, corpus_dir, first, _, counts = two_docs
+    chunks = load_chunks(corpus_dir)
+    assert counts == {"documents": 2, "chunks": len(chunks), "embeddings": 0}
+    with duckdb.connect(str(db), read_only=True) as con:
+        positions = con.execute(
+            "SELECT position FROM chunks WHERE doc_id = ? ORDER BY position", [first]
+        ).fetchall()
+    assert len(positions) > 1
+    assert [p for (p,) in positions] == list(range(len(positions)))
+
+
+def test_store_constraints_reject_bad_rows(two_docs):
+    db, _, first, _, _ = two_docs
+    bad_rows = [
+        "INSERT INTO chunks VALUES ('nope#0', 'nope', 0, NULL, 'text')",  # unknown doc_id
+        f"INSERT INTO chunks VALUES ('{first}#0', '{first}', 9, NULL, 'x')",  # duplicate key
+        f"INSERT INTO chunks VALUES ('{first}#9', '{first}', 0, NULL, 'x')",  # duplicate position
+        f"INSERT INTO chunks VALUES ('{first}#8', '{first}', 8, NULL, '')",  # empty text
+    ]
+    with duckdb.connect(str(db)) as con:
+        for sql in bad_rows:
+            with pytest.raises(duckdb.ConstraintException):
+                con.execute(sql)
+
+
+def test_store_search_ranks_the_match_first_with_one_chunk_per_doc(two_docs):
+    db, _, first, _, _ = two_docs
+    results = store.search("heavy bleeding", k=5, max_per_doc=1, db_path=db)
+    assert [c.doc_id for _, c in results] == [first]
+    assert results[0][1].chunk_id == f"{first}#0"
+    assert store.search("best pizza nearby", k=5, max_per_doc=1, db_path=db) == []
+
+
+def test_store_rebuild_reindexes_changed_text(two_docs):
+    db, corpus_dir, _, second, _ = two_docs
+    write_corpus(corpus_dir, {second: "tampons and toxic shock syndrome"})
+    store.build(db, corpus_dir)
+    assert [c.doc_id for _, c in store.search("toxic shock", 5, 1, db)] == [second]
+    assert store.search("late period", 5, 1, db) == []
+
+
+def test_store_rebuild_keeps_only_embeddings_of_unchanged_text(two_docs):
+    db, corpus_dir, first, second, _ = two_docs
+    with duckdb.connect(str(db)) as con:
+        for chunk_id in (f"{first}#0", f"{second}#0"):
+            con.execute(
+                "INSERT INTO embeddings "
+                "SELECT chunk_id, 'fake', md5(text), ?::FLOAT[1536] FROM chunks WHERE chunk_id = ?",
+                [[0.1] * 1536, chunk_id],
+            )
+    write_corpus(corpus_dir, {second: "the text changed, so the old vector is stale"})
+    store.build(db, corpus_dir)
+    with duckdb.connect(str(db), read_only=True) as con:
+        kept = con.execute("SELECT chunk_id FROM embeddings").fetchall()
+    assert kept == [(f"{first}#0",)]
+
+
+@pytest.mark.parametrize("missing", ["store file", "duckdb package"])
+def test_retrieve_falls_back_to_memory_bm25(tmp_path, monkeypatch, missing):
+    chunk = make_chunk(0, "heavy periods can mean soaking a pad every hour")
+    monkeypatch.setattr(retriever, "_corpus", lambda: (chunk,))
+    if missing == "store file":
+        monkeypatch.setattr(store, "DB_PATH", tmp_path / "missing.duckdb")
+    else:
+        monkeypatch.setattr(store, "duckdb", None)
+    results = retriever.retrieve("heavy periods")
+    assert [e.chunk_id for e in results] == ["doc0#0"]
+
+
+def test_store_search_turns_duckdb_errors_into_store_unavailable(tmp_path):
+    broken = tmp_path / "rag.duckdb"
+    broken.write_text("not a database", encoding="utf-8")
+    with pytest.raises(store.StoreUnavailable):
+        store.search("heavy", 5, 1, broken)
+
+
+def test_failed_rebuild_leaves_the_previous_store_searchable(two_docs):
+    db, corpus_dir, first, second, _ = two_docs
+    path = corpus_dir / f"{second}.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**doc, "url": "http://not-https"}), encoding="utf-8")
+    with pytest.raises(duckdb.ConstraintException):
+        store.build(db, corpus_dir)
+    assert [c.doc_id for _, c in store.search("late period", 5, 1, db)] == [second]

@@ -1,21 +1,27 @@
 """BM25 keyword retrieval over the trusted corpus.
 
-A dependency-free baseline, not the answer to D12: it runs the pipeline and gives embeddings
-something to beat. It keeps the stub's retrieve() signature so it can replace it.
+retrieve() runs BM25 as SQL over the DuckDB store (rag.store, D40). If the store can't be used
+(duckdb not installed, no store built, a DuckDB error), it falls back to BM25 computed in memory
+here (D6) and logs a warning. The two tokenize differently (DuckDB: Porter stemmer, its own
+stopword list), so the fallback can rank different documents for the same question.
 
 A positive score only means a shared word, not relevance. Scope decisions (D27) can't rest on it.
 """
 
+import logging
 import math
 from collections import Counter
 from datetime import UTC, datetime
 from functools import lru_cache
 
 from contracts import Evidence
+from rag import store
 from rag.corpus import Chunk, load_chunks, tokenize
 
-K1 = 1.5
-B = 0.75
+logger = logging.getLogger(__name__)
+
+K1 = store.K1
+B = store.B
 SNIPPET_WORDS = 60
 # At most this many chunks per document in the results, so one long page can't fill the top k.
 # Dev eval (2026-12-01): 1 per doc gave Hit@5 0.79 and capped Recall@5 0.42, vs 0.75 / 0.30
@@ -38,9 +44,13 @@ def normalize(token: str) -> str:
     return token
 
 
+def expand(text: str) -> list[str]:
+    """Tokens, with abbreviations spelled out ("bc" -> "birth control")."""
+    return [t for token in tokenize(text) for t in ABBREVIATIONS.get(token, [token])]
+
+
 def terms(text: str) -> list[str]:
-    expanded = [t for token in tokenize(text) for t in ABBREVIATIONS.get(token, [token])]
-    return [normalize(t) for t in expanded if t not in STOPWORDS]
+    return [normalize(t) for t in expand(text) if t not in STOPWORDS]
 
 
 def score_chunks(query: str, chunks: list[Chunk]) -> list[tuple[float, Chunk]]:
@@ -110,10 +120,24 @@ def _corpus() -> tuple[Chunk, ...]:
     return chunks
 
 
+def search_duckdb(query: str, k: int, max_per_doc: int) -> list[tuple[float, Chunk]]:
+    """BM25 in SQL over the DuckDB store (D40)."""
+    return store.search(" ".join(expand(query)), k, max_per_doc)
+
+
+def search_memory(query: str, k: int, max_per_doc: int) -> list[tuple[float, Chunk]]:
+    """BM25 in Python over the fetched corpus: the fallback when the store is unavailable."""
+    return top_per_doc(score_chunks(query, list(_corpus())), k, max_per_doc)
+
+
 def retrieve(
     query: str, user_context: dict | None = None, k: int = 5, max_per_doc: int = MAX_PER_DOC
 ) -> list[Evidence]:
     """Top-k chunks sharing a word with the query, as Evidence. Empty means no word matched."""
     now = datetime.now(UTC)
-    scored = top_per_doc(score_chunks(query, list(_corpus())), k, max_per_doc)
+    try:
+        scored = search_duckdb(query, k, max_per_doc)
+    except store.StoreUnavailable as err:
+        logger.warning("RAG store unavailable, using in-memory BM25: %s", err)
+        scored = search_memory(query, k, max_per_doc)
     return [to_evidence(chunk, query, now) for _, chunk in scored]
