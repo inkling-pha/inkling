@@ -75,12 +75,22 @@ def test_severe_checkin_points_to_a_clinician():
     assert any("clinician" in w.value for w in at.warning)
 
 
-def test_ask_labels_the_mocked_agent_and_shows_the_source():
+def test_ask_shows_the_fallback_answer_and_its_sources(monkeypatch):
+    """LLM down (D6): the answer is the labeled "what our sources say" fallback, with its chips.
+
+    Retrieval is pinned to the canned fixture so the test doesn't depend on whether the corpus
+    was fetched locally, and tests/conftest.py keeps the LLM down.
+    """
+    from agent import answer, router
+    from rag.stub import retrieve as canned
+
+    monkeypatch.setattr(router, "live_retrieve", canned)  # conftest keeps the LLM down
     at = go(app(), "Ask")
     at.chat_input[0].set_value("Why do I feel so tired?").run()
     assert not at.exception
     page = texts(at)
-    assert "No LLM yet" in page
+    assert answer.FALLBACK_INTRO in page
+    assert "Live answer unavailable" in page
     assert "MedlinePlus" in page
 
 
@@ -110,7 +120,7 @@ def test_live_answer_fallback_is_labeled():
     at = app()
     at.selectbox(key="demo").set_value("Live answer unavailable").run()
     go(at, "Ask").chat_input[0].set_value("What is a luteal phase?").run()
-    assert any("saved answer" in w.value for w in at.warning)
+    assert any("Showing a fallback" in w.value for w in at.warning)
 
 
 def test_summary_needs_two_warm_nights_to_call_it_a_pattern():
