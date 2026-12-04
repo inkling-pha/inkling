@@ -46,6 +46,7 @@ How this log works:
 | D37 | Retrieval: hybrid + query rewrite | decided | BM25 + `text-embedding-3-small`, merged. BM25 alone is the fallback. Replaces D12 |
 | D38 | Labeled general tips | decided | Low-risk tips, labeled "not from our sources". Updates D27 |
 | D39 | Runtime judge | decided | Code checks, then a judge that can only make answers stricter. Replaces D31 |
+| D40 | RAG storage | decided | Corpus, chunks and embeddings in DuckDB with keys; retrieval is SQL with RRF |
 
 History and merged entries, kept below for the record: D3 (contract v0.1 changes), D11 (merged into
 D18), D22 and D23 (merged into D19).
@@ -538,3 +539,29 @@ D18), D22 and D23 (merged into D19).
 - **Why:** Code checks can't tell if a sentence is backed by its snippet, and the new tips need a
   meaning-level check.
 - **Considered:** code checks only (D31).
+
+### D40. RAG storage: a DuckDB schema, retrieval as SQL
+- **Date:** 2026-12-04 (team) · **Status:** decided. Builds on D37. New dependency: `duckdb`.
+- **Decision:**
+  - One DuckDB file under `data/` (gitignored), rebuilt from `rag/manifest.csv` and the fetched docs.
+    The raw JSON in `data/raw/corpus/` stays as the fetch cache.
+  - Tables, with keys:
+    - `documents` (`doc_id` PK, source org, URL, title, license, `fetched_at`)
+    - `chunks` (`chunk_id` PK, `doc_id` FK → documents, position, heading, text). Manifest
+      exclusions are applied before loading.
+    - `embeddings` (`chunk_id` FK → chunks, `embed_model`, `text_hash`, `embedding FLOAT[1536]`;
+      PK `chunk_id, embed_model`). A chunk is re-embedded only when its text hash or the model
+      changes.
+  - Retrieval is SQL: BM25 through DuckDB's full-text search, `array_cosine_similarity` for vectors,
+    and reciprocal rank fusion in one query (D37). Exact vector search; an HNSW index only if it's
+    needed.
+  - Deleting or changing a doc removes or rebuilds its chunks and vectors. The full-text index is
+    rebuilt after every load.
+  - `retrieve(query, user_context) -> list[Evidence]` keeps its signature, so no contract change.
+  - Re-measure dev Hit@5 and capped Recall@5 against the current Python BM25 before switching.
+- **Why:** The course grades how well the system applies its data management concepts (schema
+  design, correct queries; weeks 5–6). JSON files and in-memory Python show neither. Week 6 teaches
+  this exact setup: DuckDB, `text-embedding-3-small`, full-text search and RRF in SQL.
+- **Considered:** JSON files + a vector cache file (simplest, no schema or queries). SQLite (already
+  used by signals, but no vector or BM25 functions without extensions). A vector database (overkill
+  for ~1,500 chunks).

@@ -191,7 +191,8 @@ The original comparison is kept below. Both options:
 D12 chose BM25 for the mock demo. D37 (2026-12-04) switches to C (hybrid) plus a query rewrite, with
 BM25 alone as the fallback. The LLM already needs the network, and BM25 misses everyday wording: the
 hero question's "late" pulls the late-pill pages. Each part stays only if it improves dev Hit@5 or
-capped Recall@5. Embedding model: `text-embedding-3-small`. The comparison is kept below.
+capped Recall@5. Embedding model: `text-embedding-3-small`. Storage and queries: DuckDB (D40). The
+comparison is kept below.
 - All three are RAG. Only how chunks are found differs.
 - Compare on the dev set (Hit@5, capped Recall@5). Never on test.
 - Any option: "I don't know" = a retrieval-score cutoff (tuned on dev) + an LLM decline.
@@ -276,7 +277,7 @@ Every contract carries a `source` (real, synthetic or mixed) so the UI can label
 | Layer | Owns |
 |---|---|
 | `signals/` | Google Health client + raw cache · parser · SQLite store · phase estimator · cycle history · mcPHASES loader |
-| `rag/` | Corpus · retriever |
+| `rag/` | Corpus · DuckDB store (documents, chunks, embeddings; D40) · retriever |
 | `agent/` | Red-flag rules (the app also calls them on check-in save) · fertility rule · context card · LLM call · output checks · fallbacks |
 | `app/` | Tabs · labels · opt-in · escalation view |
 

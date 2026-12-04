@@ -34,6 +34,7 @@ Status: **To do** · **In review** (PR open) · **Maybe** (only if time, D16) ·
 |---|---|---|
 | 1 chunk per doc in retrieval; keep the reviewed copy when an `EXCLUDE` span is missing | In review | #16 |
 | Hero question retrieval: add it to the dev set; "late" currently pulls the late-pill pages (D36) | To do | |
+| Corpus, chunks and embeddings in DuckDB with a schema; retrieval as SQL (D40) | To do | |
 | Hybrid retrieval (BM25 + embeddings) + query rewrite, BM25 as the fallback (D37) | To do | |
 | "I don't know" retrieval-score cutoff, tuned on the dev IDK items (after hybrid) | To do | |
 | Write the 24 test references (a second person reviews), then freeze the test split | To do | |
@@ -67,7 +68,7 @@ Status: **To do** · **In review** (PR open) · **Maybe** (only if time, D16) ·
 | Task | Status | PR |
 |---|---|---|
 | Fix mock-demo feedback | To do | |
-| Cross-check against the rubric and lecture materials, e.g. data management (weeks 5–6: schema design, correct queries) | To do | |
+| Cross-check against the rubric and lecture materials, e.g. data management (weeks 5–6: schema design, correct queries), including the signals SQLite store | To do | |
 | Demo script, and confirm the hero question (D36) | TBD | |
 | Fallback demo video | TBD | |
 | Demo laptop setup + offline backup | To do | |
