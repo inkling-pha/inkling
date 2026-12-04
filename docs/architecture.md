@@ -191,7 +191,7 @@ The original comparison is kept below. Both options:
 D12 chose BM25 for the mock demo. D37 (2026-12-04) switches to C (hybrid) plus a query rewrite, with
 BM25 alone as the fallback. The LLM already needs the network, and BM25 misses everyday wording: the
 hero question's "late" pulls the late-pill pages. Each part stays only if it improves dev Hit@5 or
-capped Recall@5. The embedding model is a team pick. The comparison is kept below.
+capped Recall@5. Embedding model: `text-embedding-3-small`. The comparison is kept below.
 - All three are RAG. Only how chunks are found differs.
 - Compare on the dev set (Hit@5, capped Recall@5). Never on test.
 - Any option: "I don't know" = a retrieval-score cutoff (tuned on dev) + an LLM decline.
@@ -284,7 +284,7 @@ Every contract carries a `source` (real, synthetic or mixed) so the UI can label
 
 | Kind | Items |
 |---|---|
-| Open | Embedding model (D37) · Judge model (D39) · Chat memory across visits · Personalization (D15) |
+| Open | Judge model (D39) · Chat memory across visits · Personalization (D15) |
 | Stretch | LLM red-flag fact extraction · Decline review · NPI care lookup |
 
 ## Stubbed vs real

@@ -43,7 +43,7 @@ How this log works:
 | D34 | Ovulation dates and the likely window | decided | Ovulation only looks back. A next-period window is the likely window |
 | D35 | Birth control method | decided | Asked at onboarding, editable in settings, kept with start dates |
 | D36 | Hero question | decided (for now) | "My period is late again and I'm exhausted", asked by synthetic Maya |
-| D37 | Retrieval: hybrid + query rewrite | decided | BM25 + embeddings, merged. BM25 alone is the fallback. Replaces D12 |
+| D37 | Retrieval: hybrid + query rewrite | decided | BM25 + `text-embedding-3-small`, merged. BM25 alone is the fallback. Replaces D12 |
 | D38 | Labeled general tips | decided | Low-risk tips, labeled "not from our sources". Updates D27 |
 | D39 | Runtime judge | decided | Code checks, then a judge that can only make answers stricter. Replaces D31 |
 
@@ -497,7 +497,8 @@ D18), D22 and D23 (merged into D19).
     question.
   - **Hybrid:** BM25 and embedding search over the same chunks, rankings merged (e.g. reciprocal
     rank fusion). Corpus embeddings are computed once and cached locally, and rebuilt when the
-    corpus changes. The embedding model is a team pick, measured on dev.
+    corpus changes. Embedding model: OpenAI `text-embedding-3-small` (same provider and key as D8,
+    no new dependency, cents for the whole corpus). Picked for time; `-large` only if dev shows a gap.
   - **Fallback (D6):** if the rewrite or embeddings fail, BM25 runs on her original question.
   - Keep each part only if it improves dev Hit@5 or capped Recall@5. Never tune on test. The hero
     question is added to the dev set.

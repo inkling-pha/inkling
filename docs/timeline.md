@@ -67,6 +67,7 @@ Status: **To do** · **In review** (PR open) · **Maybe** (only if time, D16) ·
 | Task | Status | PR |
 |---|---|---|
 | Fix mock-demo feedback | To do | |
+| Cross-check against the rubric and lecture materials, e.g. data management (weeks 5–6: schema design, correct queries) | To do | |
 | Demo script, and confirm the hero question (D36) | TBD | |
 | Fallback demo video | TBD | |
 | Demo laptop setup + offline backup | To do | |
