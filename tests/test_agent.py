@@ -437,3 +437,30 @@ def test_router_red_flag_never_calls_the_llm(monkeypatch):
     monkeypatch.setattr(answer_mod, "chat_json", llm)
     r = router.respond("i've been soaking through a pad every hour", mode="education")
     assert r.safety == "red_flag" and llm.calls == []
+
+
+def test_fallback_logs_the_cause_but_never_the_question(caplog):
+    import requests
+
+    resp = requests.Response()
+    resp.status_code = 404
+
+    def down(system, user):
+        try:
+            raise requests.HTTPError("model not found", response=resp)
+        except requests.HTTPError as e:
+            raise LLMUnavailable("api failed") from e
+
+    question = "my secret question about my cycle"
+    with caplog.at_level("WARNING", logger="agent.answer"):
+        a = answer_mod.answer(question, _chunks(), down)
+    assert a.fallback_used
+    assert "HTTPError (HTTP 404)" in caplog.text
+    assert question not in caplog.text
+
+
+def test_failing_checks_twice_logs_the_problems(caplog):
+    bad = {"decline": False, "answer": "Cycles vary.", "cited": []}
+    with caplog.at_level("WARNING", logger="agent.answer"):
+        answer_mod.answer("q", _chunks(), _llm(bad, bad))
+    assert "cites no passage" in caplog.text

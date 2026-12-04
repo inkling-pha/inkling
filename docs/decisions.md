@@ -122,7 +122,9 @@ How this log works:
   noticeably faster, but 5.1 should reason better once the context card (D14) is in. Low effort
   keeps it closer to 4.1's speed, which matters with the 20 s timeout plus one regeneration (D31).
 - **Fallback:** if 5.1 is still too slow at the mock demo, switch to `gpt-4.1` in `.env` and leave
-  `OPENAI_REASONING_EFFORT` empty (4.1 rejects it). No code change needed.
+  `OPENAI_REASONING_EFFORT` empty (4.1 rejects it). No code change needed. Live test on PR #15
+  (2026-12-03): 4.1 felt faster but declined more, including the hero question (D36) and a
+  general cramps question that 5.1 answered, so it's an emergency fallback only.
 
 ### D9. App framework: Streamlit
 - **Date:** 2026-10-24 · **Status:** decided

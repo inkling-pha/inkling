@@ -13,6 +13,7 @@ No user data reaches the LLM yet: the context card and its opt-in (D14) aren't b
 when the corpus hasn't been fetched locally (`python -m rag.corpus`).
 """
 
+import logging
 from typing import Literal
 
 from agent import safety
@@ -23,6 +24,8 @@ from contracts import AgentResponse, DataChip, Escalation, Evidence
 from rag.retriever import retrieve as live_retrieve
 from rag.stub import retrieve as canned_retrieve
 from signals.stub import estimate_phase
+
+log = logging.getLogger(__name__)
 
 
 def _phase_chip(est) -> DataChip:
@@ -44,8 +47,9 @@ def _uncertainty_note(est) -> str:
 def _retrieve(question: str, user_context: dict) -> tuple[list[Evidence], bool]:
     try:
         return live_retrieve(question, user_context), False
-    except Exception:
+    except Exception as e:
         # Corpus not fetched locally, or another retrieval failure (D6's fallback).
+        log.warning("Retrieval failed, showing the canned example: %s", type(e).__name__)
         return canned_retrieve(question, user_context), True
 
 

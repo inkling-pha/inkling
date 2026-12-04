@@ -13,6 +13,7 @@ every answer here is education only, from the trusted sources.
 - LLM down, no key, or no model set → the same fallback, labeled `fallback_used`.
 """
 
+import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -20,6 +21,8 @@ from dataclasses import dataclass
 from agent.llm import LLMUnavailable, chat_json
 from contracts import Evidence
 from rag.corpus import FERTILITY_TIMING
+
+log = logging.getLogger(__name__)
 
 IDK_TEXT = (
     "I don't know. Our trusted sources don't cover this well enough for me to answer, "
@@ -56,18 +59,22 @@ When to answer and when to decline:
 - They cover only part of it → answer that part, and say plainly what our sources don't cover.
 - They don't answer it, or it's off-topic (not about periods, the cycle, or how it shows up \
 in the body) → decline. Don't use outside knowledge.
-- It asks about her own data ("my temperature", "my cycle") → answer only the general part \
-from the passages and say that in this mode Inkling can't see her data yet. If there's no \
-general part, decline.
+- It's about her own body or data ("my period is late", "my temperature", "I'm exhausted") → \
+answer only the general part from the passages and say that in this mode Inkling can't see her \
+data yet. If there's no general part, decline.
 - It asks for a dose, a treatment plan, or what medicine to take → don't give one. Share what \
 the passages say in general and say it's worth asking a clinician.
 
 How to answer:
-- Start with the direct answer, then the context, then when it's worth asking a clinician.
+- Start with the direct answer, then the context, then when it's worth asking a clinician. \
+Write this as plain sentences; don't label the parts ("Direct answer:", "Context:").
 - Cite every claim with the passage id in square brackets, like [c1] or [c2][c4]. Don't refer \
-to "passages" or ids in your sentences; the brackets are enough.
+to "passages", "the provided sources" or ids in your sentences; the brackets are enough. If you \
+need to name them, say "our sources".
 - Never make a claim stronger than the passages do. Use pattern words ("can", "often", \
 "for some people"), not certainty.
+- Only say one thing causes or relates to another if a passage says so. A passage that uses \
+the same word about something else doesn't count: a late pill is not a late period.
 - Use only numbers that appear in the passages you cite. Never calculate new ones.
 - Never diagnose. Don't say what condition she has, or that she is ovulating or pregnant. \
 Describe what is typical and what is worth asking a clinician about.
@@ -155,7 +162,8 @@ def answer(
     for _ in range(2):  # the first try, then one regeneration (D31)
         try:
             reply = llm(SYSTEM, _prompt(question, evidence, problems))
-        except LLMUnavailable:
+        except LLMUnavailable as e:
+            log.warning("LLM unavailable, showing snippets: %s", _reason(e))
             return fallback(evidence)
         problems = check(reply, evidence)
         if not problems:
@@ -163,4 +171,14 @@ def answer(
                 return Answer(IDK_TEXT, [], declined=True)
             text, cited = _renumber(reply["answer"].strip(), evidence)
             return Answer(text, cited)
+    log.warning("Answer failed the checks twice, showing snippets: %s", "; ".join(problems))
     return fallback(evidence)
+
+
+def _reason(e: LLMUnavailable) -> str:
+    """Why the LLM was unavailable: error class and HTTP status only (never the key or env)."""
+    cause = e.__cause__
+    if cause is None:
+        return "no key or model set"
+    status = getattr(getattr(cause, "response", None), "status_code", None)
+    return f"{type(cause).__name__}" + (f" (HTTP {status})" if status else "")
