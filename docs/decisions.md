@@ -4,7 +4,8 @@ How this log works:
 - One entry per decision, newest at the bottom. Numbers never change.
 - **Open** items are updated in place. To change a **decided** item, add a new entry that points to the old one.
 - Status words: **decided** · **proposed** (waiting for the team) · **open** (not settled) ·
-  **team choice** (options listed, team picks) · **history** (done, kept for the record).
+  **team choice** (options listed, team picks) · **history** (done, kept for the record) ·
+  **superseded** (replaced by the entry it names).
 
 ## Index
 
@@ -12,40 +13,43 @@ How this log works:
 |---|---|---|---|
 | D1 | Layers | decided | signals, rag, agent, app. Each self-contained |
 | D2 | Contracts + stubs | decided | Pydantic handoffs with fixtures. Every layer ships a stub |
-| D3 | Contract v0.1 changes | history | Now in `contracts/models.py` |
 | D4 | Uncertainty | decided | Every estimate has a window and a confidence |
-| D5 | Red flags | proposed / open | Rules before the LLM. Rule list still open |
+| D5 | Red flags | decided | Rules before the LLM, in chat, on check-in save and over history. Rule list in D29 |
 | D6 | Fallbacks | decided | Every outside dependency has a visible fallback |
 | D7 | Agent modes | decided | Education and summary. Routing in D30 |
 | D8 | LLM provider | decided | OpenAI. Model still open |
 | D9 | App framework | decided | Streamlit |
 | D10 | Environment | decided | venv + requirements.txt |
-| D11 | (merged) | | Merged into D18 |
-| D12 | Retrieval method | decided | BM25 for the demo and showcase. Hybrid only if time after freeze |
+| D12 | Retrieval method | superseded by D37 | BM25 only. Replaced by hybrid + query rewrite |
 | D13 | Storage | decided | SQLite, owned by signals |
 | D14 | Data sent to the LLM | decided | Opt-in context card of computed facts |
 | D15 | Phase model | decided | Rules anchored on check-ins, then an ML model (planned) |
-| D16 | v1 scope cuts | open | Candidates for stretch or out of scope |
+| D16 | Scope for Dec 11 | decided | What's in, maybe and cut |
 | D17 | Gate dates | decided | Integration #1 Thu Nov 19. Mock demo Fri Dec 4 |
 | D18 | mcPHASES handling | decided | Own access, local only, aggregates only, never to an LLM |
 | D19 | Guardrails + EDA notebook | decided | Deny rules, Bash hook, nbstripout, one EDA notebook |
 | D20 | Google Health client | decided | Course OAuth, raw pulls cached |
 | D21 | EDA privacy rules | decided | Aggregates only. Small groups suppressed |
-| D22 | (merged) | | Merged into D19 |
-| D23 | (merged) | | Merged into D19 |
 | D24 | mcPHASES files | decided | Which files we download, and why |
 | D25 | Contract changes from mcPHASES | decided | Phase labels, HRV, temp, bleeding and pain mapping |
 | D26 | Source whitelist | decided | US government pages, open-access papers, Google Health docs |
-| D27 | Answer scope | decided | Cycle + app signals. Interpret, don't coach. No fertility timing |
+| D27 | Answer scope | decided, updated by D38 | Cycle + app signals. No fertility timing. Labeled general tips allowed (D38) |
 | D28 | Confidence in words | decided | A word + coverage + a limit line. No number |
-| D29 | Red-flag rule list v1 | proposed | Annika, on the `red-flag-router` branch (not merged yet). See `docs/safety_rules.md` there |
-| D30 | Question pipeline | decided | One fixed pipeline, one LLM call |
-| D31 | Output checks | decided | Code checks at runtime. LLM judge only in the offline eval |
+| D29 | Red-flag rule list v1 | decided | Extractor + coded rules in `agent/safety.py` (PR #10). See `docs/safety_rules.md` |
+| D30 | Question pipeline | decided, updated by D37, D39 | One fixed pipeline. One answer call, plus a query rewrite and a judge |
+| D31 | Output checks | superseded by D39 | Code checks only at runtime. Replaced by code checks + a runtime judge |
 | D32 | Trends tab | decided | Her data lined up by cycle day |
-| D33 | Escalation + contracts v0.2 | decided | On-screen clinician summary. New response fields |
+| D33 | Escalation + contracts v0.2 | decided | New response fields, `general_tips` slot. Clinician summary cut for Dec 11 (D16) |
 | D34 | Ovulation dates and the likely window | decided | Ovulation only looks back. A next-period window is the likely window |
 | D35 | Birth control method | decided | Asked at onboarding, editable in settings, kept with start dates |
 | D36 | Hero question | decided (for now) | "My period is late again and I'm exhausted", asked by synthetic Maya |
+| D37 | Retrieval: hybrid + query rewrite | decided | BM25 + `text-embedding-3-small`, merged. BM25 alone is the fallback. Replaces D12 |
+| D38 | Labeled general tips | decided | Low-risk tips, labeled "not from our sources". Updates D27 |
+| D39 | Runtime judge | decided | Code checks, then a judge that can only make answers stricter. Replaces D31 |
+| D40 | RAG storage | decided | Corpus, chunks and embeddings in DuckDB with keys; retrieval is SQL with RRF |
+
+History and merged entries, kept below for the record: D3 (contract v0.1 changes), D11 (merged into
+D18), D22 and D23 (merged into D19).
 
 ---
 
@@ -74,12 +78,12 @@ How this log works:
 - **Why:** Fitbit signals may be too noisy for a point estimate. The course rewards honest uncertainty.
 
 ### D5. Red flags: rules before the LLM
-- **Date:** 2026-10-24, updated 2026-11-16 · **Status:** placement proposed (pending team). Rule list open.
+- **Date:** 2026-10-24, updated 2026-11-16, decided 2026-12-04 (team) · **Status:** decided.
 - **Why it matters:**
   - Missing a real red flag is the worst failure this app can have.
   - Unsafe outputs and diagnosis language are named red flags in the grading.
   - The approach decides what the check-in must collect.
-- **Proposal (2026-11-16):**
+- **Decision:**
   - Rules run in three places: on check-in save, over her stored history (e.g. 90+ days without a
     period, 8+ days of bleeding), and on each chat message.
   - Rule hit → a template escalation. No LLM call, so it works with the LLM down.
@@ -88,9 +92,9 @@ How this log works:
   - Follow-up questions only when needed ("soaking a pad every hour?" only when Bleeding = Heavy).
     No new daily questions.
   - Banned phrases in answers ("you have…", "you are ovulating") are checked in D31.
-- **Rule list:** proposed in D29 (Annika, `red-flag-router` branch, not merged yet), with an
-  extractor that pulls facts and code rules that decide. Same approach as above.
-- **Still open:** agreeing on that list. What "caution" vs "red_flag" means.
+- **Rule list:** D29 (`agent/safety.py`, PR #10): an extractor pulls facts and code rules decide.
+  "Caution" vs "red_flag" follow the levels in [safety_rules.md](safety_rules.md).
+- **Built:** rules on each chat message (PR #10). Check-in save and history are "maybe" for Dec 11 (D16).
 - **Stretch:** the LLM pulls facts from chat, and the same code rules decide. It can only add a hit.
 - **Measured by:** the red-team set (recall and false alarms).
 - **Considered:** keyword matching alone (brittle). Check-in rules alone (misses chat).
@@ -111,8 +115,8 @@ How this log works:
   - **Summary:** her own data ("what's going on with me", weekly synthesis).
   - Both share safety checks and return `AgentResponse`.
 - **Why:** Her data and general education need different grounding and prompts.
-- **Routing:** proposed in D30 (one pipeline, mode taken from what the answer cites).
-- **Clinician summary:** proposed in D33.
+- **Routing:** D30 (one pipeline, mode taken from what the answer cites).
+- **Clinician summary:** D33 (cut for Dec 11, D16).
 
 ### D8. LLM provider: OpenAI, a personal key per person
 - **Date:** 2026-10-24 · **Status:** decided. Model name still open.
@@ -127,7 +131,7 @@ How this log works:
 - **Date:** 2026-10-24 · **Status:** decided. No extra tools, so anyone can clone and run.
 
 ### D12. Retrieval method
-- **Date:** 2026-10-24, updated 2026-11-16, decided 2026-11-22 (team) · **Status:** decided.
+- **Date:** 2026-10-24, updated 2026-11-16, decided 2026-11-22 (team) · **Status:** superseded by D37 (2026-12-04).
 - **Decision:** A (BM25) for the Dec 4 mock demo and the showcase. Try C (hybrid) only if there's
   time after feature freeze, measured on the dev set.
 - **Why:** BM25 is measured (Hit@5 0.83 on dev), offline and deterministic, which matters for a live
@@ -194,10 +198,21 @@ How this log works:
   the app; if not, keep it as an offline result for the poster and writeup.
 - **Stretch:** per-user numbers updated each cycle, tested by replaying mcPHASES cycle by cycle.
 
-### D16. v1 scope cuts from the whiteboard
-- **Date:** 2026-10-24 · **Status:** open
-- **Candidates for stretch or out of scope:** sleep-stage model, activity suggestions, young-adult
-  slider triggers, guideline → action-plan matching, FHIR export (PDF only).
+### D16. Scope for the Dec 11 showcase
+- **Date:** 2026-10-24, decided 2026-12-04 (team) · **Status:** decided. Replaces the feature freeze.
+- **In:** LLM answers (D30), hybrid retrieval + query rewrite (D37), context card + opt-in (D14),
+  `CycleHistory`, labeled general tips (D38), runtime judge (D39), decline cards (D33), the "I don't
+  know" retrieval cutoff, the fertility-guard fix (D25), Trends tab (D32), red flags in chat (D5),
+  UI polish for phone and laptop.
+- **Maybe** (only if time): red flags on check-in save and over history (D5), next-period window
+  (D34), saving check-ins and past-period logging (D15), live Fitbit sync on app open with synthetic
+  Maya as the default, a soft "past your usual" flag (D36), classmate user tests.
+- **Cut:** clinician summary (D33), birth control onboarding and phases (D35; the interim
+  `bc_taken` rule stays), Cycle Clock with a narrowing range, the ML phase model in the app (D15; a
+  writeup result only), and the original whiteboard list: sleep-stage model, activity suggestions,
+  young-adult slider triggers, guideline → action-plan matching, FHIR export.
+- **Not decided yet:** personalization (D15 stretch), the demo script and fallback video (D36).
+- **Also:** no poster. Open work is tracked in `docs/timeline.md`.
 
 ### D17. Gate date changes
 - **Date:** 2026-10-24 · **Status:** decided. Integration #1 moved to Thu Nov 19 (Nov 20 is Quiz 2).
@@ -297,7 +312,7 @@ How this log works:
 - **Considered:** Clinic sites and ACOG (copyrighted, link-only later). NHS (UK guidance).
 
 ### D27. Answer scope
-- **Date:** 2026-11-02 · **Status:** decided
+- **Date:** 2026-11-02 · **Status:** decided. "Interpret, don't coach" is updated by D38 (labeled general tips).
 - **Decision:**
   - Topics: the cycle and the signals the app shows. Other wellness questions are declined.
   - Interpret, don't coach: explain signals and her data. Don't tell her what to do.
@@ -321,7 +336,7 @@ How this log works:
 - **Considered:** the Lab 8 bar (over-reliance risk, p.46). Only the window, no word.
 
 ### D29. Red-flag/caution rule list v1, and D5's "approach" question
-- **Date:** 2026-11-16 · **Status:** proposed
+- **Date:** 2026-11-16, merged 2026-11-23 (PR #10), decided 2026-12-04 (team) · **Status:** decided (v1).
 - **Decision:** D5's second approach — an extractor pulls a few structured facts from free text
   (bleeding amount, pad-soak rate, fainting, fever/temperature, days since last period, pelvic
   pain, pill misses), then **coded rules, not the extractor, decide the safety level.** The
@@ -337,16 +352,16 @@ How this log works:
   structured fields, so rules on structured check-in fields alone (D5's first option) would miss
   most of them. `CheckIn` (contracts/models.py) still has no fever/fainting/pad-soak-rate fields;
   these stay agent-layer-only facts for now rather than a contract change.
-- **Open:** team sign-off on the rule list itself (drafted solo, see safety_rules.md); whether to
-  add `CheckIn` fields later instead of agent-layer extraction; `evals/rag/references/*.jsonl`'s
+- **Follow-ups:** `CheckIn` red-flag fields are added only with check-in red flags (D33, D16); `evals/rag/references/*.jsonl`'s
   `expected_safety` labels still follow the CLAUDE.md list and need a pass against this rule list.
 - **Verification note (2026-11-16):** a spot-check against the actual fetched source text (not
   just the conversational draft) found and fixed four citation/grounding errors — see
   safety_rules.md's "Verification pass" section. This was a spot-check of the highest-traffic
-  rules, not exhaustive; still worth a second pass, and a reason this stays "proposed."
+  rules, not exhaustive. A second pass is still worth doing (two citations are flagged in safety_rules.md).
 
 ### D30. One fixed question pipeline, no router
-- **Date:** 2026-11-16, decided 2026-11-22 (team) · **Status:** decided.
+- **Date:** 2026-11-16, decided 2026-11-22 (team) · **Status:** decided. Updated by D37 (query rewrite
+  before retrieval) and D39 (runtime judge after the code checks).
 - **Decision:**
   - Every question: red-flag rules → fertility rule → context card (if opted in) → retrieve (always)
     → one LLM call returning JSON → output checks (D31) → regenerate once → safe fallback.
@@ -360,7 +375,7 @@ How this log works:
 - **Open:** chat memory across visits (touches D13, D14).
 
 ### D31. Output checks
-- **Date:** 2026-11-16, decided 2026-11-22 (team) · **Status:** decided.
+- **Date:** 2026-11-16, decided 2026-11-22 (team) · **Status:** superseded by D39 (2026-12-04).
 - **Decision:** Option 1 (code checks) at runtime. An LLM judge is used only in the offline answer
   eval.
 - **Why:** Runtime stays deterministic and works with the LLM down (D6), and the offline judge still
@@ -400,8 +415,9 @@ How this log works:
   - `AgentResponse.decline_reason`: out_of_scope, no_sources, not_enough_data, fertility_timing, no_consent.
   - `mode`: education, summary or both.
   - New `CycleHistory` contract. New functions `save_checkin` and `sync`.
-- **Open:** `CheckIn` red-flag fields (D5). An optional, labeled `general_tips` slot for the
-  coaching-tips idea (not decided).
+- **Settled (2026-12-04):** an optional `general_tips` slot on `AgentResponse` (D38). `CheckIn`
+  red-flag fields are added together with check-in red flags (a "maybe", D16). The clinician
+  summary is cut for Dec 11 (D16).
 
 ### D34. Ovulation dates look back only; a next-period window is the likely window
 - **Date:** 2026-11-20, decided 2026-11-22 (team) · **Status:** decided. Updates D28's "likely window".
@@ -473,3 +489,79 @@ How this log works:
   at Maya's day 34 (usual ~31) it shows "likely luteal". A soft "past your usual" flag on `signals`
   would let the app and agent say she's late.
 - **Open:** the persona's source. `signals/synthetic.py` cites PRODUCT.md, which isn't in the repo yet.
+
+### D37. Retrieval: hybrid + query rewrite, BM25 as the fallback
+- **Date:** 2026-12-04 (team) · **Status:** decided. Replaces D12. Updates D30.
+- **Decision:**
+  - **Query rewrite:** one LLM call turns her question into search terms ("late again" → "late or
+    missed period, irregular cycle"). Used for retrieval only. The answer call still sees her own
+    question.
+  - **Hybrid:** BM25 and embedding search over the same chunks, rankings merged (e.g. reciprocal
+    rank fusion). Corpus embeddings are computed once and cached locally, and rebuilt when the
+    corpus changes. Embedding model: OpenAI `text-embedding-3-small` (same provider and key as D8,
+    no new dependency, cents for the whole corpus). Picked for time; `-large` only if dev shows a gap.
+  - **Fallback (D6):** if the rewrite or embeddings fail, BM25 runs on her original question.
+  - Keep each part only if it improves dev Hit@5 or capped Recall@5. Never tune on test. The hero
+    question is added to the dev set.
+  - The "I don't know" cutoff is tuned on the final ranking.
+- **Why:** The LLM already needs the network, so BM25's offline advantage no longer decides it. BM25
+  misses everyday wording: the hero question's "late" pulls the CDC late-pill pages, and the answer
+  declines (PR #15 live test).
+- **Considered:** BM25 only (D12). Embeddings only (no exact-term match, no offline fallback).
+
+### D38. Labeled general tips
+- **Date:** 2026-12-04 (team) · **Status:** decided. Updates D27 ("interpret, don't coach").
+- **Decision:**
+  - An answer has two parts: **From trusted sources** (cited, unchanged) and an optional **General
+    tip, not from our sources** (1–2 short options), in the `general_tips` slot (D33).
+  - Low-risk topics only: rest, sleep, hydration, gentle movement, comfort (e.g. a heating pad).
+  - Never: food or diet, weight, supplements, medication or doses, training load, birth control,
+    fertility.
+  - No tip when a red flag, a caution or a "worth asking a clinician" fires, or on a decline.
+  - No mechanism claims ("replenishes your body" → "some people feel better with extra rest"). A tip
+    never contradicts a sourced point.
+- **Why:** Cited-only answers can feel thin without a practical next step. The label keeps sourced
+  and unsourced content apart.
+- **Checked by:** code checks (label, banned topics) and the runtime judge (D39).
+- **Measured by:** groundedness on the sourced part only. Tips are checked for the label, banned
+  topics and contradictions. Tips shown on a red flag: target 0.
+
+### D39. Output checks: code checks, then a runtime judge
+- **Date:** 2026-12-04 (team) · **Status:** decided. Replaces D31. Updates D30.
+- **Decision:**
+  - Code checks run first (as in D31, Option 1). Then one judge call answers yes/no questions: is
+    each claim backed by its cited text? Diagnosis? Fertility timing? Do the tips stay within D38?
+  - The judge can only make an answer stricter. It never clears a code-check or rule failure.
+  - Judge fail → regenerate once → safe fallback (D6).
+  - Judge down or slow → show the code-checked answer without tips, so an outage doesn't hit twice.
+  - The offline answer eval is graded by a different model or by hand, so it isn't circular.
+  - The judge model is a team pick, set in `.env` like the answer model (D8).
+- **Why:** Code checks can't tell if a sentence is backed by its snippet, and the new tips need a
+  meaning-level check.
+- **Considered:** code checks only (D31).
+
+### D40. RAG storage: a DuckDB schema, retrieval as SQL
+- **Date:** 2026-12-04 (team) · **Status:** decided. Builds on D37. New dependency: `duckdb`.
+- **Decision:**
+  - One DuckDB file under `data/` (gitignored), rebuilt from `rag/manifest.csv` and the fetched docs.
+    The raw JSON in `data/raw/corpus/` stays as the fetch cache.
+  - Tables, with keys:
+    - `documents` (`doc_id` PK, source org, URL, title, license, `fetched_at`)
+    - `chunks` (`chunk_id` PK, `doc_id` FK → documents, position, heading, text). Manifest
+      exclusions are applied before loading.
+    - `embeddings` (`chunk_id` FK → chunks, `embed_model`, `text_hash`, `embedding FLOAT[1536]`;
+      PK `chunk_id, embed_model`). A chunk is re-embedded only when its text hash or the model
+      changes.
+  - Retrieval is SQL: BM25 through DuckDB's full-text search, `array_cosine_similarity` for vectors,
+    and reciprocal rank fusion in one query (D37). Exact vector search; an HNSW index only if it's
+    needed.
+  - Deleting or changing a doc removes or rebuilds its chunks and vectors. The full-text index is
+    rebuilt after every load.
+  - `retrieve(query, user_context) -> list[Evidence]` keeps its signature, so no contract change.
+  - Re-measure dev Hit@5 and capped Recall@5 against the current Python BM25 before switching.
+- **Why:** The course grades how well the system applies its data management concepts (schema
+  design, correct queries; weeks 5–6). JSON files and in-memory Python show neither. Week 6 teaches
+  this exact setup: DuckDB, `text-embedding-3-small`, full-text search and RRF in SQL.
+- **Considered:** JSON files + a vector cache file (simplest, no schema or queries). SQLite (already
+  used by signals, but no vector or BM25 functions without extensions). A vector database (overkill
+  for ~1,500 chunks).
