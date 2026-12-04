@@ -948,3 +948,319 @@ def test_eval_bootstrap_intervals_resample_people():
     mixed = {"good": {"all": [9, 1, 9, 1, 0]}, "poor": {"all": [5, 5, 5, 5, 0]}}
     low, high = signals_eval.bootstrap(mixed, n=500)["balanced_accuracy_95ci"]["all"]
     assert low == 0.5 and high == 0.9  # a resample can draw the same person twice
+
+
+# --- tos: the three-over-six clinical temperature rule, and its eval -----------------------
+
+from evals.signals import run_tos as tos_eval  # noqa: E402
+from signals import tos  # noqa: E402
+
+
+def test_tos_flags_the_third_consecutive_elevated_day():
+    """Fires on the day the three-over-six condition is first fully met, not before."""
+    states = tos.detect(_cycles(), threshold=0.1)
+    onset = DAY0 + timedelta(days=28 + LUTEAL_FROM - 1)  # second cycle's first luteal day
+    assert states[onset] is False  # only 1 of 3 consecutive days elevated so far
+    assert states[onset + timedelta(days=1)] is False  # 2 of 3
+    assert states[onset + timedelta(days=2)] is True  # 3 of 3: the rule fires
+
+
+def test_tos_says_not_enough_data_at_the_start():
+    states = tos.detect(_cycles(), threshold=0.1)
+    first_six_days = [DAY0 + timedelta(days=i) for i in range(6)]
+    assert all(states[d] is None for d in first_six_days)
+    assert states[DAY0 + timedelta(days=6)] is not None
+
+
+def test_tos_abstains_without_the_signal():
+    states = tos.detect(_cycles(temp=False), threshold=0.1)
+    assert all(v is None for v in states.values())
+
+
+def test_tos_never_looks_ahead():
+    full = _cycles()
+    cut = DAY0 + timedelta(days=40)
+    past_only = [r for r in full if r.date <= cut]
+    a = tos.detect(full, threshold=0.1)
+    b = tos.detect(past_only, threshold=0.1)
+    assert all(a[d] == b[d] for d in b)
+
+
+def test_tos_eval_predict_scales_the_threshold():
+    users = {"u": _cycles()}
+    loose = tos_eval.predict(users, scale=0.3)  # effective threshold 0.09, below the 0.25 delta
+    tight = tos_eval.predict(users, scale=10.0)  # effective threshold 3.0, above any delta
+    assert any(v is True for v in loose.values())
+    assert all(v is not True for v in tight.values())
+
+
+def test_tos_eval_runs_end_to_end_and_prints_no_ids(tmp_path, monkeypatch, capsys):
+    _synthetic_mcphases(tmp_path)
+    build = mr.build_frame
+    monkeypatch.setattr(mr, "build_frame", lambda: build(tmp_path))
+    result = tos_eval.main()
+    assert set(result) >= {"people", "best_scale", "train", "test", "test_detection_lag"}
+    out = capsys.readouterr().out
+    assert "zz-a" not in out and "zz-b" not in out
+
+
+# --- phase_model: the ML alternative, and its eval's helpers (D15) -------------------------
+
+from evals.signals import cv  # noqa: E402
+from evals.signals import run_phase_model as pm_eval  # noqa: E402
+from evals.signals import run_phase_tree as pt_eval  # noqa: E402
+from signals import phase_model as pm  # noqa: E402
+from signals import phase_tree as pt  # noqa: E402
+
+
+def test_deltas_by_day_matches_the_detectors_windows():
+    """Same baseline/recent math as detector.py, so the two approaches see the same information."""
+    rows = detector.detect(_cycles())
+    deltas = pm.deltas_by_day(_cycles())
+    for s in rows:
+        if s.deltas:  # detector had enough nights that day
+            for field, value in s.deltas.items():
+                assert deltas[s.date][field] == pytest.approx(value)
+        else:
+            assert all(v is None for v in deltas[s.date].values())
+
+
+def test_featurize_flags_missing_signals():
+    vec = pm.featurize({"skin_temp_dev_c": 0.2, "rhr_bpm": None, "hrv_rmssd_ms": -3.0})
+    assert vec == [0.2, 0.0, 0.0, 1.0, -3.0, 0.0]
+
+
+def test_model_round_trips_through_json():
+    model = pm.Model(weights=[0.5, -0.3], bias=0.1, means=[1.0, 2.0], scales=[0.5, 1.5])
+    again = pm.Model.from_json(model.to_json())
+    assert again == model
+
+
+def test_train_separates_an_easy_synthetic_split():
+    """Sanity check, not an eval: the model should at least beat chance on well-separated data."""
+    records = _cycles()
+    X, y = [], []
+    for day, row in pm.deltas_by_day(records).items():
+        if all(v is None for v in row.values()):
+            continue
+        X.append(pm.featurize(row))
+        y.append(1 if _is_luteal(day) else 0)
+    model = pm.train(X, y)
+    correct = sum(
+        (model.predict_proba(x) >= 0.5) == bool(label) for x, label in zip(X, y, strict=True)
+    )
+    assert correct / len(y) > 0.8
+
+
+def test_winsorize_bounds_ignore_imputed_zeros_and_clip_outliers():
+    """A sensor glitch (500) shouldn't set the clip bound itself, and a missing day's imputed 0
+    (flagged) shouldn't be treated as an observed value when computing the bounds."""
+    X = [[v, 0.0] for v in [0.1, 0.12, 0.09, 0.11, 0.1, 0.13, 0.08]]
+    X.append([500.0, 0.0])  # a sensor glitch, not missing
+    X.append([0.0, 1.0])  # a missing day: imputed 0, flagged — must not pollute the bounds
+    lo, hi = pm._winsorize_bounds(X)
+    assert lo[0] is not None and hi[0] < 500.0
+    assert pm._winsorize([500.0, 0.0], lo, hi)[0] == pytest.approx(hi[0])
+    assert lo[1] is None and hi[1] is None  # the missing-flag column is never clipped
+
+
+def test_predict_days_says_not_enough_data_with_no_signal_at_all():
+    model = pm.Model(weights=[0.0] * 6, bias=0.0, means=[0.0] * 6, scales=[1.0] * 6)
+    predictions = pm.predict_days(_cycles(temp=False, rhr=False, hrv=False), model)
+    assert all(p == (None, None) for p in predictions.values())
+
+
+def test_phase_model_eval_training_rows_skip_unlabeled_and_no_signal_days():
+    records = {"u": _cycles(n_cycles=2)}
+    late_day = DAY0 + timedelta(days=40)  # well past the baseline window: has a delta
+    early_day = DAY0 + timedelta(days=5)  # before MIN_BASELINE_NIGHTS: no delta at all
+    labels = {
+        ("u", late_day): "luteal",
+        ("u", early_day): "follicular",  # labeled, but too early to have any signal
+        # DAY0 + 41 has a delta but no label, and is skipped by not being in `labels`.
+    }
+    X, y = pm_eval._training_rows(records, labels)
+    assert len(X) == 1 and y == [1]
+
+
+def test_best_threshold_beats_a_flat_half_on_imbalanced_labels():
+    """The real mcPHASES run showed sensitivity 0.21 at a flat 0.5 threshold on a 33.5% luteal
+    train set — a symptom of class imbalance, not a bad model. Thinning out luteal labels here
+    reproduces that imbalance on synthetic data, and the grid should pick a better threshold.
+    One synthetic person can't be folded (see test_cv_... below), so this exercises cv.select's
+    train-scoring fallback."""
+    records = {"u": _cycles(n_cycles=3)}
+    person = {"u": "u"}
+    deltas = pm.deltas_by_day(records["u"])
+    labels = {}
+    for day, row in deltas.items():
+        if all(v is None for v in row.values()):
+            continue
+        if _is_luteal(day) and (day - DAY0).days % 5 != 0:
+            continue  # keep only a fifth of luteal days labeled: an imbalanced train set
+        labels[("u", day)] = "luteal" if _is_luteal(day) else "follicular"
+
+    _l2, threshold, model, train_score, cv_info = cv.select(
+        records,
+        person,
+        labels,
+        pm_eval.L2_GRID,
+        pm_eval.THRESHOLD_GRID,
+        pm_eval._fit,
+        pm_eval._training_rows,
+        pm_eval._predict_all,
+        signals_eval.score,
+        pm_eval.MIN_COVERAGE,
+    )
+    assert cv_info is None  # one person: not enough to fold, falls back to train-scoring
+    assert threshold in pm_eval.THRESHOLD_GRID
+
+    half_preds = pm_eval._predict_all(records, model, 0.5)
+    half_score = signals_eval.score(half_preds, labels)
+    assert train_score["balanced_accuracy"] >= (half_score["balanced_accuracy"] or 0)
+
+
+def test_fold_assignment_is_deterministic_and_bounded():
+    assert cv.fold("participant-1", 5) == cv.fold("participant-1", 5)
+    assert all(0 <= cv.fold(f"p{i}", 5) < 5 for i in range(50))
+
+
+def test_cv_picks_sane_hyperparams_on_several_synthetic_people():
+    """With enough distinct people, cv.select cross-validates instead of falling back — each
+    candidate is scored on people it wasn't fit on. Six people is enough for 5 folds and an easy,
+    well-separated synthetic split, so the chosen model should still do much better than chance
+    on held-out train data."""
+    records = {f"p{i}": _cycles(n_cycles=3) for i in range(6)}
+    person = {u: u for u in records}  # one round each, so person == user_id here
+    labels = {}
+    for u, recs in records.items():
+        for day, row in pm.deltas_by_day(recs).items():
+            if all(v is None for v in row.values()):
+                continue
+            labels[(u, day)] = "luteal" if _is_luteal(day) else "follicular"
+
+    l2, threshold, model, train_score, cv_info = cv.select(
+        records,
+        person,
+        labels,
+        pm_eval.L2_GRID,
+        pm_eval.THRESHOLD_GRID,
+        pm_eval._fit,
+        pm_eval._training_rows,
+        pm_eval._predict_all,
+        signals_eval.score,
+        pm_eval.MIN_COVERAGE,
+    )
+    assert cv_info is not None and cv_info["folds"] == 5
+    assert l2 in pm_eval.L2_GRID and threshold in pm_eval.THRESHOLD_GRID
+    assert train_score["balanced_accuracy"] > 0.8
+
+
+# --- phase_tree: the random-forest alternative, sharing phase_model's featurization (D15) ----
+
+
+def test_phase_tree_reuses_phase_models_featurization():
+    """Both models must see identical inputs to be comparable on the same held-out split."""
+    assert pt.deltas_by_day is pm.deltas_by_day
+    assert pt.featurize is pm.featurize
+
+
+def test_forest_round_trips_through_json():
+    records = _cycles(n_cycles=3)
+    X, y = [], []
+    for day, row in pm.deltas_by_day(records).items():
+        if all(v is None for v in row.values()):
+            continue
+        X.append(pm.featurize(row))
+        y.append(1 if _is_luteal(day) else 0)
+    forest = pt.train(X, y, max_depth=3, n_trees=5)
+    again = pt.Forest.from_json(forest.to_json())
+    for x in X:
+        assert again.predict_proba(x) == pytest.approx(forest.predict_proba(x))
+
+
+def test_train_tree_separates_an_easy_synthetic_split():
+    """Sanity check, not an eval: the forest should at least beat chance on well-separated data."""
+    records = _cycles()
+    X, y = [], []
+    for day, row in pm.deltas_by_day(records).items():
+        if all(v is None for v in row.values()):
+            continue
+        X.append(pm.featurize(row))
+        y.append(1 if _is_luteal(day) else 0)
+    forest = pt.train(X, y, max_depth=3)
+    correct = sum(
+        (forest.predict_proba(x) >= 0.5) == bool(label) for x, label in zip(X, y, strict=True)
+    )
+    assert correct / len(y) > 0.8
+
+
+def test_tree_predict_days_says_not_enough_data_with_no_signal_at_all():
+    forest = pt.Forest(trees=[pt._Leaf(0.0)], max_depth=1, min_leaf=1)
+    predictions = pt.predict_days(_cycles(temp=False, rhr=False, hrv=False), forest)
+    assert all(p == (None, None) for p in predictions.values())
+
+
+def test_cv_select_works_with_the_tree_fit_too():
+    """cv.select is generic over the model: same k-fold mechanics, same CV_SALT/folds as the
+    logistic eval, just with the tree eval's fit/predict_all plugged in."""
+    records = {f"p{i}": _cycles(n_cycles=3) for i in range(6)}
+    person = {u: u for u in records}
+    labels = {}
+    for u, recs in records.items():
+        for day, row in pm.deltas_by_day(recs).items():
+            if all(v is None for v in row.values()):
+                continue
+            labels[(u, day)] = "luteal" if _is_luteal(day) else "follicular"
+
+    max_depth, threshold, forest, train_score, cv_info = cv.select(
+        records,
+        person,
+        labels,
+        pt.MAX_DEPTH_GRID,
+        pt_eval.THRESHOLD_GRID,
+        pt_eval._fit,
+        pm_eval._training_rows,
+        pt_eval._predict_all,
+        signals_eval.score,
+        pt_eval.MIN_COVERAGE,
+    )
+    assert cv_info is not None and cv_info["folds"] == 5
+    assert max_depth in pt.MAX_DEPTH_GRID and threshold in pt_eval.THRESHOLD_GRID
+    assert train_score["balanced_accuracy"] > 0.8
+
+
+# --- compare: all four evals side by side ---------------------------------------------------
+
+from evals.signals import compare  # noqa: E402
+
+
+def test_compare_wires_together_each_evals_result_in_order(monkeypatch, capsys):
+    """compare.py doesn't re-derive anything, just formats each eval's own result dict — so
+    faking main() keeps this fast and sidesteps needing enough synthetic people for the ML
+    evals to actually train on (the 2-person _synthetic_mcphases fixture is for CSV-parsing
+    quirks, not for that; real mcPHASES always has plenty of train people)."""
+    fake_result = {
+        "test": {
+            "labeled_days": 10,
+            "coverage": 0.8,
+            "balanced_accuracy": 0.6,
+            "sensitivity": 0.5,
+            "specificity": 0.7,
+        },
+        "test_detection_lag": {
+            "luteal_runs": 3,
+            "share_detected": 0.67,
+            "median_lag_days": 2,
+            "p25_p75_lag_days": [1, 3],
+        },
+        "test_bootstrap": {"balanced_accuracy_95ci": {"all": [0.5, 0.7]}},
+    }
+    for _name, module in compare.MODELS:
+        monkeypatch.setattr(module, "main", lambda f=fake_result: dict(f))
+
+    rows = compare.main()
+    assert [r[0] for r in rows] == [name for name, _ in compare.MODELS]
+    assert all(r[1] == "0.6 (0.5-0.7)" for r in rows)
+    out = capsys.readouterr().out
+    assert "zz-a" not in out and "zz-b" not in out
