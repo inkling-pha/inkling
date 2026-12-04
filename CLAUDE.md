@@ -13,12 +13,15 @@ cycle using Fitbit data and trusted sources. It is a course project and **not a 
 - Red flags (e.g. soaking a pad hourly, severe pain, 90+ days without a period) pause the
   conversation and route to care. Rules decide first; the LLM never overrides a rule.
 - Education answers cite the trusted corpus. If nothing relevant is retrieved, say "I don't know".
+  The only uncited content allowed is a short general tip in its own section, labeled "not from our
+  sources", within D38's limits (low-risk topics, never on a red flag, caution or decline).
 
 ## Architecture
-- `docs/timeline.md` is the source of truth for schedule and progress. Check it to see what's next. It's flexible:
-  anyone can move or change tasks and internal dates; only course deadlines are fixed.
-- `docs/architecture.md` is a **draft for discussion** (v0.2, pending team review). Don't treat it as settled. If a task depends on an open
-  decision or would change the architecture, stop and propose it to the team first rather than implementing.
+- `docs/timeline.md` lists the open work (task, status, PR). Check it to see what's next. Anyone can
+  pick up any task; scope for Dec 11 is D16. Only course deadlines are fixed.
+- `docs/architecture.md` describes the current design (v0.3). `docs/decisions.md` wins if they disagree.
+  If a task depends on an open decision or would change the architecture, stop and propose it to the
+  team first rather than implementing.
 - `docs/decisions.md` starts with an index of every decision and its status. Anything marked **proposed**,
   **open** or **team choice** isn't settled: don't build on it until the team agrees.
 - Layers: `signals/`, `rag/`, `agent/`, `app/`. They talk only through the models in `contracts/models.py`.
@@ -67,5 +70,8 @@ JSON dict of metrics (aggregate only, never data rows).
 - Tests live in `tests/test_<layer>.py`.
 - Prefer simple code. Plain functions over classes; no framework unless the team has agreed to it.
 - Ask before adding a dependency or framework, and log the choice in `docs/decisions.md`.
-- Don't pick the LLM model (D8) on your own. Retrieval is BM25 (D12) and output checks are code
-  checks at runtime (D31). Check `docs/decisions.md` for what's open.
+- Don't pick or change the LLM, embedding or judge model (D8, D37, D39) on your own. The design
+  (not all built yet, see the timeline): retrieval is hybrid BM25 + embeddings with a query rewrite,
+  and BM25 alone as the fallback (D37). Output checks are code checks, then a runtime judge that can
+  only make answers stricter (D39). Check
+  `docs/decisions.md` for what's open.

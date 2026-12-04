@@ -1,19 +1,19 @@
 # Architecture
 
-> **Status: v0.2 draft for team review, not final.**
-> - Reworked from Grace's diagram on 2026-11-16. Matching decisions: D5, D12–D15 (updated) and D30–D33 (new). D29 is Annika's red-flag rule list in [decisions.md](decisions.md).
-> - **Proposed**: Grace agreed, team hasn't reviewed yet. **Team choice**: options, no recommendation.
->   **Stretch**: only with spare time, or if an eval calls for it. **Open**: not settled.
-> - Before building on an unsettled part, raise it at standup or in an issue. Record the outcome in
->   decisions.md, then update this page.
+> **Status: current design (v0.3, 2026-12-04).**
+> - v0.2 was reworked from Grace's diagram on 2026-11-16 and reviewed by the team on 2026-11-22.
+>   v0.3 adds hybrid retrieval with query rewrite (D37), labeled general tips (D38) and a runtime
+>   judge (D39). Scope for Dec 11 is D16.
+> - [decisions.md](decisions.md) is the record. If this page and a decision disagree, the decision wins.
+> - **Open** means not settled: raise it in the team chat before building on it.
 
-**Diagram:** [Inkling architecture v0.2 in Lucid](https://lucid.app/lucidchart/5624e4ef-72bd-4c26-9a83-e1253fd7e566/edit). If it doesn't open, ask Grace for access.
+**Diagram:** [Inkling architecture v0.2 in Lucid] (doesn't show D37–D39 yet)(https://lucid.app/lucidchart/5624e4ef-72bd-4c26-9a83-e1253fd7e566/edit). If it doesn't open, ask Grace for access.
 
 In short:
 - Same four layers.
 - Rules decide safety before any LLM call.
 - Every question goes through one fixed pipeline.
-- Two choices are left to the team: output checks and retrieval method.
+- Hybrid retrieval with BM25 as the fallback. Code checks, then a judge that can only make answers stricter.
 
 ## At a glance
 
@@ -22,15 +22,16 @@ In short:
 | 1 | Offline vs runtime | Build and evaluate offline. Run on demand at app load | Decided | D15 |
 | 2 | Phase estimate v1 | Rules over her baseline, anchored on check-in period starts. Calendar fallback. Then an ML model | Decided | D15 |
 | 3 | Storage | SQLite (built into Python), owned by signals. Raw Fitbit JSON stays in the file cache | Decided | D13 |
-| 4 | Answering a question | One fixed pipeline, one LLM call. No router, no tool calling | Decided | D30 |
-| 5 | Red flags | Rules before the LLM. Rule list still open | Proposed / Open | D5 |
+| 4 | Answering a question | One fixed pipeline: query rewrite, one answer call, a judge. No router, no tool calling | Decided | D30, D37, D39 |
+| 5 | Red flags | Rules before the LLM. Rule list v1 in `agent/safety.py` | Decided | D5, D29 |
 | 6 | What reaches the LLM | Opt-in context card of facts computed in code | Decided | D14 |
-| 7 | Output checks | Option 1: code checks at runtime. LLM judge only in the offline eval | Decided | D31 |
-| 8 | Retrieval method | A: BM25. Hybrid only if time after feature freeze | Decided | D12 |
+| 7 | Output checks | Code checks, then a stricter-only runtime judge | Decided | D39 |
+| 8 | Retrieval method | Hybrid (BM25 + embeddings) + query rewrite. BM25 alone as the fallback | Decided | D37 |
 | 9 | App | New Trends tab. Changes to Check-in and Ask | Decided | D32 |
 | 10 | Fallbacks | One per dependency. Red flags never need the LLM | Decided | D6 |
-| 11 | Escalation | On-screen clinician summary, fixed care links | Decided | D33 |
-| 12 | Contracts v0.2 | `response_type`, `decline_reason`, `CycleHistory` (separate PR) | Decided | D33 |
+| 11 | Escalation | Template escalation, fixed care links. Clinician summary cut for Dec 11 | Decided | D33, D16 |
+| 12 | Contracts v0.2 | `response_type`, `decline_reason`, `CycleHistory`, `general_tips` | Decided | D33, D38 |
+| 13 | General tips | Optional, labeled "not from our sources", low-risk topics only | Decided | D38 |
 
 ## 1–3. Data side
 
@@ -66,19 +67,21 @@ Built offline from mcPHASES. Runs on her own data each time the app loads.
 
 ## 4. Answering a question
 
-One fixed pipeline, one LLM call. No classifier, no tool calling. Question types (her data,
-education, both) come from what the answer cites, so nothing has to route them.
+One fixed pipeline. No classifier, no tool calling. Question types (her data, education, both)
+come from what the answer cites, so nothing has to route them.
 
 1. **Red-flag rules** (section 5). Hit → template escalation, stop.
 2. **Fertility rule** (D25). Hit → decline, stop.
 3. **Context card** (section 6). Only if she opted in.
-4. **Retrieve** from the trusted corpus. Always.
-5. **One LLM call** → JSON: answer or decline, cited chunk ids, cited fact ids.
-6. **Output checks** (section 7). Fail → regenerate once → safe fallback.
-7. **Mode** = what was cited: `education`, `summary` or `both`. The user toggle goes away.
+4. **Query rewrite** (D37): one LLM call turns her question into search terms. Used for retrieval only.
+5. **Retrieve** from the trusted corpus, hybrid BM25 + embeddings (D37, section 8). Always.
+   Rewrite or embeddings down → BM25 on her original question.
+6. **Answer call** → JSON: answer or decline, cited chunk ids, cited fact ids, optional general
+   tips (D38).
+7. **Output checks** (section 7): code checks, then the judge. Fail → regenerate once → safe fallback.
+8. **Mode** = what was cited: `education`, `summary` or `both`. The user toggle goes away.
 
 - Follow-ups: the last 1–2 chat turns are passed along.
-- *Stretch:* rewrite the question before retrieval (+1 LLM call). Keep only if dev Hit@5 improves.
 
 ## 5. Red flags: rules before the LLM
 
@@ -96,7 +99,8 @@ education, both) come from what the answer cites, so nothing has to route them.
 - No new daily questions. A longer check-in gets skipped, and missed period starts hurt the estimate.
 - Rare flags (fainting, fever with pain) → caught by message patterns.
 - The banner stays for the session. Works with the LLM down.
-- **Rule list:** proposed in D29 (Annika, `red-flag-router` branch, not merged yet). Check-in fields still open (D5).
+- **Rule list:** D29, in `agent/safety.py` (PR #10). Live on chat messages. Check-in save and history
+  rules are "maybe" for Dec 11 (D16); the `CheckIn` fields come with them.
 - *Stretch:* the LLM pulls facts from chat, and the same code rules decide. It can only add a hit.
 - Measured by the red-team set: recall and false alarms, negated phrasings included.
 
@@ -151,10 +155,15 @@ How an answer uses it, for "Why am I so tired this week?":
 - The answer cites fact ids like chunk ids. Cited facts become "From your data" chips.
 - A question that needs a fact not on the menu → decline with `not_enough_data`. These declines show what to add next.
 
-## 7. Output checks (decided: Option 1, D31)
+## 7. Output checks (D39: code checks, then a runtime judge)
 
-The team chose Option 1 at runtime. An LLM judge runs only in the offline answer eval. The comparison
-is kept below. Both options:
+D31 chose Option 1 (code checks only). D39 (2026-12-04) switches to Option 2 at runtime, mainly so
+the labeled tips (D38) get a meaning-level check:
+- The judge runs after the code checks pass, and can only make an answer stricter.
+- Judge down or slow → show the code-checked answer without tips, so an LLM outage doesn't hit twice.
+- The judge model is a team pick, set in `.env` like the answer model (D8).
+
+The original comparison is kept below. Both options:
 - Regenerate once on a fail, then show a safe fallback.
 - Can only make answers stricter.
 - Grade the eval with a different model or by hand, so it isn't circular.
@@ -177,10 +186,12 @@ is kept below. Both options:
 | Pros | No extra API call (no added delay or cost) · Same result every run, easy to unit-test · Works when the LLM is down · Clear why it failed | Checks meaning: paraphrase, groundedness, coaching tone · One prompt covers many rules · Closer to what the answer eval measures |
 | Cons | Only catches what's written as a rule · Can't tell if a sentence is backed by its snippet · Phrase lists need upkeep · Can wrongly flag quoted source text | Extra LLM call per answer · Results vary run to run, harder to test · A judge error counts as a fail, so an LLM outage hits twice · A same-model judge may share blind spots · Wrong fails → more fallbacks |
 
-## 8. Retrieval method (decided: A, BM25, D12)
+## 8. Retrieval method (D37: hybrid + query rewrite)
 
-The team chose BM25 for the mock demo and the showcase. Hybrid (C) only if there's time after feature
-freeze, measured on dev. The comparison is kept below.
+D12 chose BM25 for the mock demo. D37 (2026-12-04) switches to C (hybrid) plus a query rewrite, with
+BM25 alone as the fallback. The LLM already needs the network, and BM25 misses everyday wording: the
+hero question's "late" pulls the late-pill pages. Each part stays only if it improves dev Hit@5 or
+capped Recall@5. The embedding model is a team pick. The comparison is kept below.
 - All three are RAG. Only how chunks are found differs.
 - Compare on the dev set (Hit@5, capped Recall@5). Never on test.
 - Any option: "I don't know" = a retrieval-score cutoff (tuned on dev) + an LLM decline.
@@ -230,10 +241,12 @@ Every outside dependency has a visible fallback (D6). Red flags need none: they 
 | No wearable data | Calendar count from check-ins |
 | No period logged | Phase unknown + "log your last period" |
 | LLM down or slow | "What our sources say": top snippets word for word (search runs locally) + a few canned demo answers |
+| Query rewrite or embeddings down | BM25 on her original question (D37) |
+| Judge down or slow | The code-checked answer, without tips (D39) |
 | Red flag | Rules and templates only. No LLM |
 
-**Escalation** (only briefly discussed)
-- Clinician summary: on screen, copyable, built from her data. No LLM. *Stretch:* PDF.
+**Escalation**
+- Clinician summary: on screen, copyable, built from her data. No LLM. Cut for Dec 11 (D16).
 - Nearby care: fixed links (campus health, health-center finders). *Stretch:* NPI Registry lookup.
 
 ## 12. Layers, entry points, contracts
@@ -255,8 +268,8 @@ All handoffs are Pydantic models in `contracts/models.py`. Example payloads are 
 - `mode`: education, summary or both. Matches the eval set.
 - `PhaseEstimate`: add `next_period_window`, drop `ovulation_est_date`, `ovulation_window` past dates only (D34).
 - Birth control method history (D35). Where it lives is open.
-- **Open:** `CheckIn` red-flag fields. They wait on D5.
-- **Open:** an optional, labeled `general_tips` slot for the coaching-tips idea. Hidden on caution or red flag. Not decided.
+- `AgentResponse.general_tips`: optional, labeled "not from our sources". Hidden on caution, red flag or decline (D38).
+- `CheckIn` red-flag fields: added together with check-in red flags (a "maybe", D16).
 
 Every contract carries a `source` (real, synthetic or mixed) so the UI can label it.
 
@@ -271,16 +284,16 @@ Every contract carries a `source` (real, synthetic or mixed) so the UI can label
 
 | Kind | Items |
 |---|---|
-| Open | D5 red-flag rule list and check-in fields · D8 LLM model · D16 scope cuts · Chat memory across visits · Coaching-tips idea |
-| Stretch | Per-user numbers · Query rewriting · LLM red-flag fact extraction · Decline review · Clinician summary PDF · NPI care lookup |
+| Open | Embedding model (D37) · Judge model (D39) · Chat memory across visits · Personalization (D15) |
+| Stretch | LLM red-flag fact extraction · Decline review · NPI care lookup |
 
 ## Stubbed vs real
 
-Update at each integration gate (Nov 15, Nov 19, Dec 4).
+Update when something becomes real.
 
 | Component | Status | Notes |
 |---|---|---|
-| Contracts + fixtures | real | v0.1. v0.2 proposed above |
+| Contracts + fixtures | real | v0.1. v0.2 is decided (D33, D38), not built yet |
 | signals: records | real | Fitbit parsed into `DailyRecord` and stored (PR #8). Users with nothing stored get the fixture |
 | signals: sync | real, not wired | `sync(user_id)` pulls new days (PR #9). The app doesn't call it yet |
 | signals: phase estimate | real (calendar) | From logged periods; `unknown` without one (PR #9). Doesn't use the detector yet. Ovulation fields stay empty (D34) |
@@ -288,8 +301,8 @@ Update at each integration gate (Nov 15, Nov 19, Dec 4).
 | signals: synthetic Maya | real | `signals.synthetic` + `data/synthetic/maya.json`: 158 days, 4 cycles + a late current cycle, from mcPHASES aggregates (see docs/data.md), PR #12. The app's demo user reads it, dated to end today; her phase is the calendar estimate (PR #9) on her check-ins. |
 | signals: mcPHASES records | real | `signals.mcphases_records`: cleaned `DailyRecord`s + phase labels for offline evals only (see docs/data.md) |
 | signals: Google Health client | real | Pulls and caches raw Fitbit data |
-| rag: retrieve | real | `rag.retriever`: BM25 over all 60 manifest docs (1,314 chunks), real citations. Wired into `agent.router` for "education" mode (PR #10), falling back to `rag.stub`'s canned fixture (`fallback_used=True`) if the corpus hasn't been fetched locally (`python -m rag.corpus`). |
-| agent: respond | partial | `agent.router` (PR #10): fertility guard (D25) and red-flag/caution rules v1 (D5, proposed as D29) are live and run before retrieval. Predates D30's fixed pipeline — still mode-toggle based, no context card, no LLM call yet. Rules run on chat messages only, not on check-in save or history yet. |
+| rag: retrieve | real | `rag.retriever`: BM25 over all 65 manifest docs (1,527 chunks after the manifest exclusions, PR #14), real citations. Wired into `agent.router` for "education" mode (PR #10), falling back to `rag.stub`'s canned fixture (`fallback_used=True`) if the corpus hasn't been fetched locally (`python -m rag.corpus`). |
+| agent: respond | partial | `agent.router` (PR #10): fertility guard (D25) and red-flag/caution rules v1 (D5, D29) are live and run before retrieval. Predates D30's fixed pipeline — still mode-toggle based, no context card, no LLM call yet. Rules run on chat messages only, not on check-in save or history yet. |
 | app | partial | Today (Cycle Clock, source, coverage, limit), check-in with Undo, Ask, and failure/red-flag previews. The demo user shows synthetic Maya with a calendar phase; the Today card is driven by the phase (D34), and the nights chart shows the last 7 nights. Check-ins last one session (D13). Sync and fallback states are demo previews. The red-flag state also fires for real from the chat input (PR #10). |
 | evals: rag | partial | 56 questions, 32 dev references. `python -m evals.rag.run` gives Hit@5 and capped Recall@5. Answer metrics wait for generation (see `evals/rag/README.md`) |
 | evals: signals | partial | `python -m evals.signals.run`: held-out balanced accuracy 0.64, 95% CI 0.55–0.73 (luteal vs not, Mira labels), coverage 0.61, median lag 2 days. Ovulation-day error and calibration not yet. See `evals/signals/README.md` |
