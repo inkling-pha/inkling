@@ -44,7 +44,7 @@ Status: **To do** · **In review** (PR open) · **Maybe** (only if time, D16) ·
 | Task | Status | PR |
 |---|---|---|
 | ML phase models vs the rules: logistic, random forest, three-over-six (D15). None beat the rules, so writeup only | In review | #17 |
-| `CycleHistory`: feeds the context card, Trends and history red flags (D14, D32) | To do | |
+| `CycleHistory`: feeds the context card, Trends and history red flags (D14, D32, D42) | In review | #21 |
 | Soft "past your usual" flag, so the app and agent can say Maya is late (D36) | Maybe | |
 | Next-period window on the Today card (D34) | Maybe | |
 | Personalization: a base model adjusted per person each cycle (D15 stretch) | TBD | |

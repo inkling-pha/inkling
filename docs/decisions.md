@@ -427,6 +427,7 @@ D18), D22 and D23 (merged into D19).
 - **Settled (2026-12-04):** an optional `general_tips` slot on `AgentResponse` (D38). `CheckIn`
   red-flag fields are added together with check-in red flags (a "maybe", D16). The clinician
   summary is cut for Dec 11 (D16).
+- **Built:** as D42 (PR #21), which records the as-built fields and checks.
 
 ### D34. Ovulation dates look back only; a next-period window is the likely window
 - **Date:** 2026-11-20, decided 2026-11-22 (team) · **Status:** decided. Updates D28's "likely window".

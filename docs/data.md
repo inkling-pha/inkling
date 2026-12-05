@@ -57,7 +57,7 @@ Pulls Fitbit data into the store. Built 2026-11-19 on D13 (proposed).
   or both accounts' data ends up mixed under `me`.
 - **Status for the app:** `sync` returns a signals-internal `SyncStatus` (mode, last successful sync,
   window, days saved, failed types). Showing it in the app needs a `SyncStatus` contract and an app
-  hook (both pending: contracts v0.2 and the app owner).
+  hook (both pending; not in contracts v0.2, so a later contract change).
 - **Reading:** `get_daily_records(user_id)` returns the stored days. A user with nothing stored (such
   as the demo user) still gets the synthetic fixture, labeled `synthetic`.
 
