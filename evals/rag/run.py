@@ -4,6 +4,9 @@
 in-memory BM25 fallback). Neither falls back to the other here, so the numbers are what they say.
 Dev only: test.jsonl is held out. Scores in-scope education/both questions against
 references/dev.jsonl (see the README): Hit@5 is the headline, capped Recall@5 a diagnostic.
+The main numbers search with the question plus its context (what the app could send with the
+context card). "question_only" searches with her question alone, which is what the app sends today
+and what a user who didn't opt in to the card gets.
 Prints aggregates and question ids only, never document text.
 """
 
@@ -56,6 +59,7 @@ def main(retriever: str = "duckdb") -> dict:
 
     hits, recalls, distinct, misses = [], [], [], []
     by_category = defaultdict(list)
+    q_hits, q_recalls, q_misses = [], [], []
     for q in scored_questions(questions, references):
         ref = references[q["id"]]
         expected, acceptable = set(ref["expected_doc_ids"]), set(ref["acceptable_doc_ids"])
@@ -67,6 +71,11 @@ def main(retriever: str = "duckdb") -> dict:
         by_category[q["category"]].append(h)
         if not h:
             misses.append(q["id"])
+        alone = [chunk.doc_id for _, chunk in search(q["question"], K, MAX_PER_DOC)]
+        q_hits.append(hit(alone, expected, acceptable))
+        q_recalls.append(capped_recall(alone, expected))
+        if not q_hits[-1]:
+            q_misses.append(q["id"])
 
     top_scores = defaultdict(list)
     for q in questions:
@@ -84,6 +93,11 @@ def main(retriever: str = "duckdb") -> dict:
         f"distinct_docs_in_top{K}": round(mean(distinct), 1),
         f"hit@{K}_by_category": {c: round(mean(v), 2) for c, v in sorted(by_category.items())},
         "misses": misses,
+        "question_only": {
+            f"hit@{K}": round(mean(q_hits), 2),
+            f"capped_recall@{K}": round(mean(q_recalls), 2),
+            "misses": q_misses,
+        },
         "median_top_score_by_category": {
             c: round(median(v), 2) for c, v in sorted(top_scores.items())
         },

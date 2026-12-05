@@ -61,7 +61,7 @@ never health claims.
   stemmer, an English stopword list of about 570 words (it drops "last", "first", "again", "new",
   "usually") and drops digits. On dev, our stopword list or no stemming did no better (Hit@5 0.71–0.75).
 - SQL BM25 scores dev Hit@5 0.75 vs 0.79 for the in-memory BM25 (capped Recall@5 0.42 for both;
-  one question of 24, and each misses different ones). We switched anyway: recall is the same,
+  24 items, before the hero question was added; one question of 24, and each misses different ones). We switched anyway: recall is the same,
   and hybrid retrieval (D37) is built on the SQL store. The hybrid numbers are what decide.
 - If the store can't be used (duckdb not installed, no store built, a DuckDB error), retrieval
   falls back to the in-memory BM25 and logs a warning. Because the tokenizers differ, the fallback

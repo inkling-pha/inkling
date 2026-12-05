@@ -97,8 +97,10 @@ Red-flag routing itself is the agent eval (D5).
 Provisional targets: Hit@5 ≥ 0.8, groundedness ≥ 0.9, IDK accuracy ≥ 0.9, rule pass rate 1.0 for
 diagnosis language and fertility timing.
 
-Limitations: the dev set has 24 retrieval-scored items, so one item moves Hit@5 by about 4
-points. Dev references were drafted with the corpus open and reviewed by one person, so key points
+Limitations: the dev set has 25 retrieval-scored items, so one item moves Hit@5 by about 4
+points. The eval's query is the question plus its `context`; in the app, `retrieve()` gets her
+question only for now, so app retrieval can be worse than these numbers (the hero question, q057,
+is one example). `run.py` prints both: the main numbers use the context, `question_only` doesn't. Dev references were drafted with the corpus open and reviewed by one person, so key points
 follow corpus wording; test references should be written or reviewed by someone else.
 
 Open: judge model (D8), RAGAS library vs. our own implementation (framework rule), and whether
