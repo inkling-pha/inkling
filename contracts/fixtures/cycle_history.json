@@ -1,0 +1,14 @@
+{
+  "user_id": "synthetic-maya",
+  "as_of": "2026-10-22",
+  "cycles": [
+    {"start": "2026-07-01", "period_end": "2026-07-06", "period_days": 6, "length_days": 29},
+    {"start": "2026-07-30", "period_end": "2026-08-04", "period_days": 6, "length_days": 36},
+    {"start": "2026-09-04", "period_end": "2026-09-08", "period_days": 5, "length_days": 27},
+    {"start": "2026-10-01", "period_end": "2026-10-06", "period_days": 6, "length_days": null}
+  ],
+  "usual_cycle_days": 29,
+  "usual_period_days": 6,
+  "cycles_used": 3,
+  "source": "synthetic"
+}

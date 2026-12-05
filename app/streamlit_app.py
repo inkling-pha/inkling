@@ -97,6 +97,7 @@ def red_flag_response() -> AgentResponse:
     from the chat input itself now — try asking about soaking a pad hourly."""
     return AgentResponse(
         mode="summary",
+        response_type="escalate",
         text="Soaking a pad every hour is something a clinician should look at. "
         "Inkling can’t assess this and won’t try to explain it here.",
         uncertainty_note="Triggered by a safety rule, not the AI.",

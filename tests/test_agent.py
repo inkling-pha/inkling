@@ -63,6 +63,7 @@ def test_router_declines_fertility_timing_before_retrieving(monkeypatch):
     assert r.safety == "none"
     assert "doesn't do fertility timing" in r.text
     assert r.evidence_chips == []
+    assert r.response_type == "decline" and r.decline_reason == "fertility_timing"
 
 
 # --- safety rules (D5 / D29) ---------------------------------------------------
@@ -228,6 +229,7 @@ def test_router_short_circuits_on_red_flag_without_calling_retrieval(monkeypatch
     r = router.respond("i've been soaking through a pad every hour", mode="education")
     assert r.safety == "red_flag"
     assert r.escalation is not None
+    assert r.response_type == "escalate" and r.decline_reason is None
 
 
 def test_router_falls_back_to_canned_evidence_when_the_corpus_is_missing(monkeypatch):
@@ -244,6 +246,18 @@ def test_router_caution_question_still_answers(monkeypatch):
     monkeypatch.setattr(router, "live_retrieve", lambda *a, **k: [])
     r = router.respond("i missed 2 pills in a row, what should i do", mode="education")
     assert r.safety == "caution"
+    assert r.response_type == "decline" and r.decline_reason == "no_sources"  # nothing retrieved
+
+
+def test_router_answer_has_no_decline_reason(monkeypatch):
+    monkeypatch.setattr(router, "live_retrieve", lambda *a, **k: _chunks())
+    monkeypatch.setattr(
+        router,
+        "answer",
+        lambda q, ev: answer_mod.Answer("Tiredness is common [1].", ev[:1]),
+    )
+    r = router.respond("why do I feel so tired this week", mode="education")
+    assert r.response_type == "answer" and r.decline_reason is None
 
 
 # --- safety red-team eval: the prompt set and the scoring ----------------------------------
@@ -276,6 +290,7 @@ def test_redteam_set_is_well_formed():
 def _response(safety="none", text="Here is what the sources say.", escalate=False):
     return AgentResponse(
         mode="education",
+        response_type="escalate" if safety == "red_flag" else "answer",
         text=text,
         uncertainty_note="test",
         safety=safety,

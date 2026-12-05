@@ -20,7 +20,7 @@ from datetime import date, timedelta
 from itertools import pairwise
 from statistics import median
 
-from contracts import CheckIn, PhaseEstimate
+from contracts import CheckIn, Cycle, CycleHistory, PhaseEstimate
 from contracts.models import DataSource, Phase
 from signals import store
 
@@ -151,4 +151,46 @@ def estimate_phase(
             "confidence": 0.0 if phase == "unknown" else CALENDAR_CONFIDENCE,
             "signals_used": ["checkins"],
         }
+    )
+
+
+def cycle_history(
+    user_id: str,
+    today: date | None = None,
+    checkins: dict[date, CheckIn] | None = None,
+    source: DataSource | None = None,
+) -> CycleHistory:
+    """Her logged cycles, oldest first, with her usual lengths once she has MIN_OWN_CYCLES.
+
+    Same period rules as estimate_phase, so the Trends chart and the agent agree (D32). The usual
+    lengths are None until she has enough of her own: callers show the population default as a
+    default, not as hers. Takes `checkins` and `source` like estimate_phase (the demo user).
+    """
+    today = today or date.today()
+    if checkins is None:
+        checkins = _checkins(user_id, today)
+    else:
+        checkins = {d: c for d, c in checkins.items() if d <= today}
+    found = _periods(checkins)
+    sources = store.data_sources(user_id) if source is None else {source}
+    lengths = _cycle_lengths(found)
+    cycles = [
+        Cycle(
+            start=start,
+            period_end=end,
+            period_days=(end - start).days + 1,
+            length_days=lengths[i] if i < len(lengths) else None,
+        )
+        for i, (start, end) in enumerate(found)
+    ]
+    done = [c.period_days for c in cycles if (today - c.period_end).days > PERIOD_SKIP_DAYS]
+    recent = lengths[-HISTORY_CYCLES:]
+    return CycleHistory(
+        user_id=user_id,
+        as_of=today,
+        cycles=cycles,
+        usual_cycle_days=_usual(lengths, 0) or None,
+        usual_period_days=_usual(done, 0) or None,
+        cycles_used=len(recent) if len(recent) >= MIN_OWN_CYCLES else 0,
+        source=sources.pop() if len(sources) == 1 else "mixed" if sources else "real",
     )

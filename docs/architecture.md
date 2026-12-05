@@ -294,7 +294,8 @@ Update when something becomes real.
 
 | Component | Status | Notes |
 |---|---|---|
-| Contracts + fixtures | real | v0.1. v0.2 is decided (D33, D38), not built yet |
+| Contracts + fixtures | real | v0.2 (D33, D38, D42): `response_type`, `decline_reason`, `general_tips`, mode "both", `CycleHistory`. D34's fields not yet (a "maybe") |
+| signals: cycle history | real | `cycle_history(user_id)` in `signals.stub`, from the same period rules as the phase estimate. Not used by the app or agent yet (context card, Trends) |
 | signals: records | real | Fitbit parsed into `DailyRecord` and stored (PR #8). Users with nothing stored get the fixture |
 | signals: sync | real, not wired | `sync(user_id)` pulls new days (PR #9). The app doesn't call it yet |
 | signals: phase estimate | real (calendar) | From logged periods; `unknown` without one (PR #9). Doesn't use the detector yet. Ovulation fields stay empty (D34) |
