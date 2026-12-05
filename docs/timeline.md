@@ -20,7 +20,7 @@ Status: **To do** · **In review** (PR open) · **Maybe** (only if time, D16) ·
 ### Agent
 | Task | Status | PR |
 |---|---|---|
-| LLM-written education answers: code checks, regenerate once, fallback (D30, D31, D8) | In review | #15 |
+| LLM-written education answers: code checks, regenerate once, fallback (D30, D31, D8) | Done | #15 |
 | Fertility guard: a broad pattern for questions and answers ("fertile day", "trying to get pregnant"), the narrow one for snippets so reviewed passages aren't dropped (D25) | To do | |
 | Context card + "Use my data in answers" opt-in (D14). Needs `CycleHistory` | To do | |
 | Labeled general tips, "not from our sources" (D38) | To do | |
@@ -32,18 +32,19 @@ Status: **To do** · **In review** (PR open) · **Maybe** (only if time, D16) ·
 ### RAG
 | Task | Status | PR |
 |---|---|---|
-| 1 chunk per doc in retrieval; keep the reviewed copy when an `EXCLUDE` span is missing | In review | #16 |
-| Hero question retrieval: add it to the dev set; "late" currently pulls the late-pill pages (D36) | To do | |
-| Corpus, chunks and embeddings in DuckDB with a schema; retrieval as SQL (D40) | To do | |
-| Hybrid retrieval (BM25 + embeddings) + query rewrite, BM25 as the fallback (D37) | To do | |
-| "I don't know" retrieval-score cutoff, tuned on the dev IDK items (after hybrid) | To do | |
-| Write the 24 test references (a second person reviews), then freeze the test split | To do | |
+| 1 chunk per doc in retrieval; keep the reviewed copy when an `EXCLUDE` span is missing (from closed #16) | In review | #19 |
+| Hero question retrieval: add it to the dev set (q057, D36). Hit with every retriever; dev now 25 scored items | In review | #19 |
+| Corpus, chunks and embeddings in DuckDB with a schema; retrieval as SQL (D40). SQL BM25 with our stopword list: dev Hit@5 / capped Recall@5 0.76 / 0.42 (in-memory BM25 0.80 / 0.36) | In review | #19 |
+| Hybrid retrieval (BM25 + embeddings) + query rewrite, BM25 as the fallback (D37). Dev, her question alone: hybrid 0.88 / 0.59, plus the rewrite 0.92 / 0.69 | In review | #19 |
+| Confirm the query rewrite model: `gpt-4.1-mini` (D41, proposed). OpenAI marks it deprecated; a replacement needs a dev run | TBD | |
+| "I don't know" retrieval-score cutoff, tuned on the dev IDK items: closest-chunk cosine 0.41. Dev: declines 3 of 5 off-topic questions, 0 of 25 answerable (margin 0.013). The other 2 need the fertility guard's broad question pattern. Used only when the rewrite succeeded: on her question alone, 4 of 25 answerable fall below it | In review | #19 |
+| Write the 24 test references (a second person reviews), then freeze the test split | In review | #20 |
 | Answer metrics: groundedness, key-point coverage, IDK accuracy, rule pass rate (`evals/rag/README.md`). After #15 | To do | |
 
 ### Signals
 | Task | Status | PR |
 |---|---|---|
-| ML phase models vs the rules: logistic, random forest, three-over-six (D15). None beat the rules, so writeup only | In review | #17 |
+| ML phase models vs the rules: logistic, random forest, three-over-six (D15). None beat the rules, so writeup only | Done | #17 |
 | `CycleHistory`: feeds the context card, Trends and history red flags (D14, D32) | To do | |
 | Soft "past your usual" flag, so the app and agent can say Maya is late (D36) | Maybe | |
 | Next-period window on the Today card (D34) | Maybe | |
@@ -189,7 +190,7 @@ Build a thin end-to-end slice first, then make each layer real. A polished UI ov
 
 **RAG**
 - [x] Index all manifest docs (60 docs, 1,314 chunks)
-- [x] `retrieve()` returning real citations (`rag.retriever`; the agent still uses the stub until the fertility guard exists)
+- [x] `retrieve()` returning real citations (`rag.retriever`; the agent uses it since PR #10, with the stub as fallback)
 - [x] Retrieval metrics in `evals/rag/run.py`: BM25 baseline Hit@5 0.83, capped Recall@5 0.34 (dev)
 
 **Agent / Safety / App**
@@ -209,13 +210,14 @@ Build a thin end-to-end slice first, then make each layer real. A polished UI ov
 
 **RAG**
 - [x] Full corpus indexed
-- [ ] Limit retrieval to 1–2 chunks per doc (the top 5 averages 3.3 distinct docs)
+- [x] Limit retrieval to 1 chunk per doc (`MAX_PER_DOC`): dev Hit@5 0.75 → 0.79, capped Recall@5 0.30 → 0.42
 - [ ] Citation-grounded answers
 - [ ] Evidence chip UI
 - [ ] Birth control content + missed-log follow-up
-  - [x] IUD and implant pages indexed (CDC US SPR, NICHD): bleeding changes covered
-  - [x] Source on whether the implant and copper IUD affect ovulation (FDA, pmid-34201123)
-  - [x] Apply manifest exclusions in code (`EXCLUDE` in `rag/corpus.py`)
+  - [x] IUD and implant pages indexed (CDC US SPR, NICHD): bleeding changes covered (PR #14)
+  - [x] Source on whether the implant and copper IUD affect ovulation (FDA, pmid-34201123) (PR #14)
+  - [x] Apply manifest exclusions in code (`EXCLUDE` in `rag/corpus.py`) (PR #14)
+  - [x] Fail loudly when an `EXCLUDE` span is missing: the fetcher keeps the reviewed copy, and a local test fails
   - [ ] Team: narrow `FERTILITY_TIMING` so the runtime guard stops dropping reviewed-and-kept passages
 
 **All**

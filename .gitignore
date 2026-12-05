@@ -26,6 +26,9 @@ data/*
 *.db-wal
 *.sqlite
 *.sqlite3
+# The RAG store (data/rag.duckdb) is rebuilt from the manifest: python -m rag.store
+*.duckdb
+*.duckdb.wal
 
 # Models and generated artifacts
 models/

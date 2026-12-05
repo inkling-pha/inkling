@@ -156,6 +156,7 @@ class Chunk:
     title: str
     url: str
     text: str
+    position: int = 0  # order within its document
 
 
 class _Text(HTMLParser):
@@ -350,7 +351,11 @@ def fetch_text(row: dict, robots: dict[str, RobotFileParser]) -> tuple[str, str]
 
 
 def fetch_all(corpus_dir: Path = CORPUS_DIR) -> dict[str, str]:
-    """Fetch the documents and return {doc_id: "ok" or why not}. A failure keeps the old copy."""
+    """Fetch the documents and return {doc_id: "ok" or why not}. A failure keeps the old copy.
+
+    A new copy missing an EXCLUDE span is not saved: the page changed since review, and saving it
+    would index the passage. The old, reviewed copy stays until someone updates EXCLUDE.
+    """
     corpus_dir.mkdir(parents=True, exist_ok=True)
     status = {}
     robots: dict[str, RobotFileParser] = {}
@@ -367,6 +372,11 @@ def fetch_all(corpus_dir: Path = CORPUS_DIR) -> dict[str, str]:
             continue
         if len(text.split()) < MIN_WORDS:
             status[doc_id] = "too little text extracted"
+            continue
+        _, missing = cut_passages(text, EXCLUDE.get(doc_id, []))
+        if missing:
+            status[doc_id] = f"needs review: exclude span not found: {missing[0]!r}"
+            print(f"NEEDS REVIEW {doc_id}: {status[doc_id]}", file=sys.stderr)
             continue
         doc = {
             "doc_id": doc_id,
@@ -395,6 +405,17 @@ def cut_passages(text: str, spans: list[tuple[str, str]]) -> tuple[str, list[str
     return text, missing
 
 
+def missing_exclusions(corpus_dir: Path = CORPUS_DIR) -> list[str]:
+    """EXCLUDE spans not found in the fetched copies, as "doc_id: first words"."""
+    missing = []
+    for doc_id, spans in EXCLUDE.items():
+        path = corpus_dir / f"{doc_id}.json"
+        if path.exists():
+            text = json.loads(path.read_text(encoding="utf-8"))["text"]
+            missing += [f"{doc_id}: {first}" for first in cut_passages(text, spans)[1]]
+    return missing
+
+
 def load_chunks(corpus_dir: Path = CORPUS_DIR) -> list[Chunk]:
     chunks = []
     for row in manifest():
@@ -415,6 +436,7 @@ def load_chunks(corpus_dir: Path = CORPUS_DIR) -> list[Chunk]:
                     title=doc["title"],
                     url=doc["url"],
                     text=chunk,
+                    position=i,
                 )
             )
     return chunks

@@ -4,6 +4,8 @@ streamlit>=1.38
 requests>=2.32
 python-dotenv>=1.0
 pandas>=2.2
+# RAG store (D40). Pinned: the fts extension is installed per DuckDB version.
+duckdb==1.4.3
 
 # dev
 ipykernel>=6.29

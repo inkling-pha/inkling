@@ -47,6 +47,7 @@ How this log works:
 | D38 | Labeled general tips | decided | Low-risk tips, labeled "not from our sources". Updates D27 |
 | D39 | Runtime judge | decided | Code checks, then a judge that can only make answers stricter. Replaces D31 |
 | D40 | RAG storage | decided | Corpus, chunks and embeddings in DuckDB with keys; retrieval is SQL with RRF |
+| D41 | Query rewrite model | proposed | `gpt-4.1-mini`, set by `OPENAI_REWRITE_MODEL`; small and fast, since it runs before every answer |
 
 History and merged entries, kept below for the record: D3 (contract v0.1 changes), D11 (merged into
 D18), D22 and D23 (merged into D19).
@@ -124,7 +125,7 @@ D18), D22 and D23 (merged into D19).
 - **Model:** `gpt-5.1` with `reasoning_effort` low (`OPENAI_MODEL=gpt-5.1`,
   `OPENAI_REASONING_EFFORT=low` in `.env`). Grace tried gpt-4.1 and gpt-5.1 live on PR #15. 4.1 is
   noticeably faster, but 5.1 should reason better once the context card (D14) is in. Low effort
-  keeps it closer to 4.1's speed, which matters with the 20 s timeout plus one regeneration (D31).
+  keeps it closer to 4.1's speed, which matters with the 20 s timeout plus one regeneration (D39).
 - **Fallback:** if 5.1 is still too slow at the mock demo, switch to `gpt-4.1` in `.env` and leave
   `OPENAI_REASONING_EFFORT` empty (4.1 rejects it). No code change needed. Live test on PR #15
   (2026-12-03): 4.1 felt faster but declined more, including the hero question (D36) and a
@@ -573,3 +574,19 @@ D18), D22 and D23 (merged into D19).
 - **Considered:** JSON files + a vector cache file (simplest, no schema or queries). SQLite (already
   used by signals, but no vector or BM25 functions without extensions). A vector database (overkill
   for ~1,500 chunks).
+
+### D41. Query rewrite model: gpt-4.1-mini
+- **Date:** 2026-12-05 · **Status:** proposed (Grace), for the team. Builds on D37 and D8.
+- **Decision:** The query rewrite (D37) uses `gpt-4.1-mini`, set by `OPENAI_REWRITE_MODEL` so the
+  team can change it without code. Temperature 0, at most 40 tokens, a 2-second timeout; past it,
+  retrieval searches with her question as asked. Only her question is sent, not her context (D14
+  open).
+- **Why:** Rewording a question into search terms is an easy task, and it runs before every
+  education answer, so speed matters more than size. Dev (25 items, hybrid, question only): Hit@5
+  0.88 → 0.92 and capped Recall@5 0.59 → 0.69, median 0.84 s per rewrite.
+- **Considered:** `gpt-4.1` (slower, more than the task needs). `gpt-4.1-nano`: shut down by OpenAI,
+  so every call failed. GPT-5 small models are reasoning models: `temperature` and `max_tokens`
+  would need changing, and reasoning adds latency.
+- **Risk:** OpenAI marks `gpt-4.1-mini` deprecated (no shutdown date as of 2026-12-05). If it shuts
+  down, each rewrite fails fast and retrieval searches with her question (dev Hit@5 0.88 instead
+  of 0.92). Check the replacement and re-run the dev eval when the team confirms this.

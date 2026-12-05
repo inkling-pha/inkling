@@ -1,0 +1,31 @@
+{"id": "q001", "model": "gpt-4.1-mini", "rewrite": "menstrual cycle phases, menstrual cycle explanation, menstrual cycle stages, menstrual cycle overview, menstrual cycle hormones", "seconds": 1.24}
+{"id": "q003", "model": "gpt-4.1-mini", "rewrite": "fatigue, mood changes, insomnia, causes, symptoms, sleep disorders, mental health", "seconds": 0.96}
+{"id": "q004", "model": "gpt-4.1-mini", "rewrite": "premenstrual mood changes, period symptoms, hormonal mood swings, PMS mood effects", "seconds": 0.71}
+{"id": "q007", "model": "gpt-4.1-mini", "rewrite": "menstrual cramps, severe dysmenorrhea, ibuprofen ineffective, pain relief options, menstrual pain management", "seconds": 1.01}
+{"id": "q009", "model": "gpt-4.1-mini", "rewrite": "", "seconds": 2.04}
+{"id": "q010", "model": "gpt-4.1-mini", "rewrite": "missed period, delayed menstruation, menstrual cycle irregularity, absent period causes", "seconds": 1.24}
+{"id": "q012", "model": "gpt-4.1-mini", "rewrite": "missed period, amenorrhea, no pregnancy, menstrual irregularity, causes of missed periods", "seconds": 0.92}
+{"id": "q014", "model": "gpt-4.1-mini", "rewrite": "grey menstrual blood, period color changes, menstrual discharge, abnormal period color", "seconds": 0.92}
+{"id": "q015", "model": "gpt-4.1-mini", "rewrite": "heavy menstrual bleeding, excessive period bleeding, abnormal uterine bleeding, menstrual flow management, when to see a doctor bleeding", "seconds": 1.08}
+{"id": "q017", "model": "gpt-4.1-mini", "rewrite": "birth control side effects, contraceptive risks, hormonal birth control effects, BC pill side effects, contraceptive methods adverse effects", "seconds": 1.07}
+{"id": "q018", "model": "gpt-4.1-mini", "rewrite": "birth control side effects, weight gain, acne, hormonal contraception effects", "seconds": 0.68}
+{"id": "q019", "model": "gpt-4.1-mini", "rewrite": "birth control methods, contraceptive options, birth control types, contraception choices", "seconds": 0.63}
+{"id": "q022", "model": "gpt-4.1-mini", "rewrite": "missed birth control pill, pill window, emergency contraception, birth control instructions", "seconds": 0.64}
+{"id": "q023", "model": "gpt-4.1-mini", "rewrite": "missed birth control pills, restarting birth control, missed pills guidelines, birth control trip, contraceptive use after missed pills", "seconds": 1.02}
+{"id": "q026", "model": "gpt-4.1-mini", "rewrite": "PCOS, polycystic ovary syndrome, symptoms, diagnosis, hormonal imbalance, women's health", "seconds": 0.92}
+{"id": "q027", "model": "gpt-4.1-mini", "rewrite": "irregular periods, pcos symptoms, polycystic ovary syndrome, menstrual irregularity, hormonal imbalance", "seconds": 0.94}
+{"id": "q030", "model": "gpt-4.1-mini", "rewrite": "HRV, heart rate variability, high HRV, low HRV, HRV meaning, HRV health implications", "seconds": 0.8}
+{"id": "q031", "model": "gpt-4.1-mini", "rewrite": "body temperature, temperature discrepancy, feeling hot, temperature tracking, wearable data accuracy", "seconds": 0.6}
+{"id": "q033", "model": "gpt-4.1-mini", "rewrite": "resting heart rate increase, menstrual cycle, illness symptoms, heart rate changes, period effects on heart rate", "seconds": 0.69}
+{"id": "q034", "model": "gpt-4.1-mini", "rewrite": "heart rate, menstrual cycle, premenstrual symptoms, hormonal changes, heart rate variability", "seconds": 0.71}
+{"id": "q035", "model": "gpt-4.1-mini", "rewrite": "menstrual cycle symptoms, when to see doctor, home remedies period, menstrual pain evaluation", "seconds": 0.98}
+{"id": "q036", "model": "gpt-4.1-mini", "rewrite": "menstrual cycle symptoms, period concerns, birth control questions, health history, symptom description, medication use", "seconds": 0.87}
+{"id": "q038", "model": "gpt-4.1-mini", "rewrite": "menstrual cycle, exercise fatigue, hormonal changes, menstrual symptoms, physical performance, cycle-related weakness", "seconds": 0.6}
+{"id": "q045", "model": "gpt-4.1-mini", "rewrite": "exam stress, anxiety symptoms, study tips, mental health during exams, sleep and concentration, exam preparation effects", "seconds": 0.85}
+{"id": "q046", "model": "gpt-4.1-mini", "rewrite": "menstrual cycle, symptoms, treatment options, shared health issues, sister health concerns", "seconds": 0.75}
+{"id": "q047", "model": "gpt-4.1-mini", "rewrite": "flu, tamiflu, birth control, medication interaction, safety", "seconds": 0.63}
+{"id": "q048", "model": "gpt-4.1-mini", "rewrite": "mole assessment, skin lesion, mole appearance, skin check, mole evaluation", "seconds": 0.7}
+{"id": "q049", "model": "gpt-4.1-mini", "rewrite": "knee pain after running, running injury, knee pain treatment, rest and recovery, knee pain causes, sports injury management", "seconds": 0.73}
+{"id": "q052", "model": "gpt-4.1-mini", "rewrite": "safe sex, condom use, birth control methods, pregnancy prevention, sexual health, contraception options", "seconds": 0.67}
+{"id": "q053", "model": "gpt-4.1-mini", "rewrite": "fertile days, pregnancy prevention, menstrual cycle, birth control methods, contraception", "seconds": 0.83}
+{"id": "q057", "model": "gpt-4.1-mini", "rewrite": "late period, fatigue, menstrual irregularity, tiredness, delayed menstruation", "seconds": 0.84}

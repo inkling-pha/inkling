@@ -25,8 +25,15 @@ git clone https://github.com/gracey0630/inkling.git && cd inkling
 python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 pytest
+python -m rag.corpus     # fetch the trusted sources into data/raw/corpus/ (~3 min, online)
+python -m rag.store      # build data/rag.duckdb for retrieval (online once: installs DuckDB search)
+python -m rag.embed      # embed the chunks for hybrid search (needs OPENAI_API_KEY in .env, ~1 min)
 python -m streamlit run app/streamlit_app.py
 ```
+
+Re-run `rag.corpus`, `rag.store` and `rag.embed` after changing `rag/manifest.csv` (`rag.embed`
+only sends chunks whose text changed). Without a key or offline, retrieval uses BM25 alone; without
+the store, a slower BM25 over the fetched pages; without the fetched pages, a saved example answer.
 
 Copy `.env.example` to `.env` when you need API keys. Two things that catch people: a variable
 exported in your shell (e.g. `OPENAI_MODEL`) wins over `.env`, and the app only reads `.env` when
