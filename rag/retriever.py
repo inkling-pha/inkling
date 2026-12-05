@@ -1,11 +1,13 @@
-"""BM25 keyword retrieval over the trusted corpus.
+"""Retrieval over the trusted corpus: hybrid BM25 + embeddings, with two fallbacks (D6, D37).
 
-retrieve() runs BM25 as SQL over the DuckDB store (rag.store, D40). If the store can't be used
-(duckdb not installed, no store built, a DuckDB error), it falls back to BM25 computed in memory
-here (D6) and logs a warning. Both skip the same stopwords, but DuckDB stems with Porter and
-drops digits, so the fallback can rank different documents for the same question.
+retrieve() embeds her question and runs BM25 and vector search as one SQL query over the DuckDB
+store (rag.store, D40), merged with reciprocal rank fusion. Each step down logs a warning:
+- no key or no network (embeddings unavailable): BM25 alone, in SQL;
+- no store (duckdb not installed, no store built, a DuckDB error): BM25 computed in memory here.
+The two BM25s skip the same stopwords, but DuckDB stems with Porter and drops digits, so they can
+rank different documents for the same question.
 
-A positive score only means a shared word, not relevance. Scope decisions (D27) can't rest on it.
+A score only ranks chunks; it doesn't say a chunk is relevant. Scope (D27) can't rest on it.
 """
 
 import logging
@@ -15,7 +17,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 
 from contracts import Evidence
-from rag import store
+from rag import embed, store
 from rag.corpus import Chunk, load_chunks, tokenize
 
 logger = logging.getLogger(__name__)
@@ -121,6 +123,27 @@ def search_duckdb(query: str, k: int, max_per_doc: int) -> list[tuple[float, Chu
     return store.search(" ".join(expand(query)), k, max_per_doc)
 
 
+@lru_cache(maxsize=256)
+def embed_query(text: str) -> tuple[float, ...]:
+    """Her question's vector, cached so a repeated question costs one call."""
+    return tuple(embed.embed_texts([text])[0])
+
+
+def search_hybrid(
+    query: str, k: int, max_per_doc: int, use_bm25: bool = True, use_vectors: bool = True
+) -> list[tuple[float, Chunk]]:
+    """BM25 and vector search in SQL, merged by RRF (D37). Raises EmbeddingUnavailable."""
+    return store.search(
+        " ".join(expand(query)),
+        k,
+        max_per_doc,
+        vector=list(embed_query(query)),
+        model=embed.MODEL,
+        use_bm25=use_bm25,
+        use_vectors=use_vectors,
+    )
+
+
 def search_memory(query: str, k: int, max_per_doc: int) -> list[tuple[float, Chunk]]:
     """BM25 in Python over the fetched corpus: the fallback when the store is unavailable."""
     return top_per_doc(score_chunks(query, list(_corpus())), k, max_per_doc)
@@ -129,10 +152,14 @@ def search_memory(query: str, k: int, max_per_doc: int) -> list[tuple[float, Chu
 def retrieve(
     query: str, user_context: dict | None = None, k: int = 5, max_per_doc: int = MAX_PER_DOC
 ) -> list[Evidence]:
-    """Top-k chunks sharing a word with the query, as Evidence. Empty means no word matched."""
+    """Top-k chunks for the query, as Evidence. Empty means nothing matched."""
     now = datetime.now(UTC)
     try:
-        scored = search_duckdb(query, k, max_per_doc)
+        try:
+            scored = search_hybrid(query, k, max_per_doc)
+        except embed.EmbeddingUnavailable as err:
+            logger.warning("Embeddings unavailable, using BM25 alone: %s", err)
+            scored = search_duckdb(query, k, max_per_doc)
     except store.StoreUnavailable as err:
         logger.warning("RAG store unavailable, using in-memory BM25: %s", err)
         scored = search_memory(query, k, max_per_doc)

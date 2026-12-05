@@ -9,7 +9,7 @@ import pytest
 
 from contracts import Evidence
 from evals.rag.run import capped_recall, hit
-from rag import corpus, retriever, store
+from rag import corpus, embed, retriever, store
 from rag.corpus import (
     EXCLUDE,
     MAX_WORDS,
@@ -417,6 +417,72 @@ def test_retrieve_falls_back_to_memory_bm25(tmp_path, monkeypatch, missing):
         monkeypatch.setattr(store, "duckdb", None)
     results = retriever.retrieve("heavy periods")
     assert [e.chunk_id for e in results] == ["doc0#0"]
+
+
+def fake_embed(texts: list[str]) -> list[list[float]]:
+    """Bag of words hashed into 1536 dims: texts sharing words point the same way."""
+    vectors = []
+    for text in texts:
+        vector = [0.0] * 1536
+        for word in text.lower().split():
+            vector[sum(map(ord, word)) % 1536] += 1.0
+        vectors.append(vector)
+    return vectors
+
+
+def test_embed_missing_embeds_only_new_or_changed_chunks(two_docs):
+    db, corpus_dir, _, second, counts = two_docs
+    assert store.embed_missing(fake_embed, "fake", db) == {
+        "embedded": counts["chunks"],
+        "total": counts["chunks"],
+    }
+    assert store.embed_missing(fake_embed, "fake", db)["embedded"] == 0
+    write_corpus(corpus_dir, {second: "tampons and toxic shock syndrome"})
+    store.build(db, corpus_dir)
+    assert store.embed_missing(fake_embed, "fake", db)["embedded"] == 1
+
+
+def test_hybrid_search_finds_by_vector_what_bm25_misses(two_docs):
+    db, _, first, second, _ = two_docs
+    store.embed_missing(fake_embed, "fake", db)
+    # No word in common, so BM25 finds nothing; the vector points at the second doc.
+    assert store.search("tardy menses", 5, 1, db) == []
+    vector = fake_embed(["a late period can have many causes"])[0]
+    results = store.search("tardy menses", 5, 1, db, vector=vector, model="fake")
+    assert results[0][1].doc_id == second
+    # Hybrid merges both lists: BM25 finds the first doc, the vector the second.
+    results = store.search("heavy bleeding", 5, 1, db, vector=vector, model="fake")
+    assert {c.doc_id for _, c in results} == {first, second}
+
+
+def test_hybrid_search_can_switch_off_either_list(two_docs):
+    db, _, first, second, _ = two_docs
+    store.embed_missing(fake_embed, "fake", db)
+    vector = fake_embed(["a late period can have many causes"])[0]
+    bm25_only = store.search("heavy", 5, 1, db, vector=vector, model="fake", use_vectors=False)
+    assert [c.doc_id for _, c in bm25_only] == [first]
+    vectors_only = store.search("heavy", 5, 1, db, vector=vector, model="fake", use_bm25=False)
+    assert vectors_only[0][1].doc_id == second
+
+
+def test_retrieve_uses_hybrid_when_embeddings_work(two_docs, monkeypatch):
+    db, _, _, second, _ = two_docs
+    store.embed_missing(fake_embed, embed.MODEL, db)
+    monkeypatch.setattr(store, "DB_PATH", db)
+    monkeypatch.setattr(
+        embed,
+        "embed_texts",
+        lambda texts, timeout=10: fake_embed(["a late period can have many causes"]),
+    )
+    assert [e.doc_id for e in retriever.retrieve("tardy menses")][:1] == [second]
+
+
+def test_retrieve_uses_bm25_alone_when_embeddings_are_unavailable(two_docs, monkeypatch, caplog):
+    db, _, first, _, _ = two_docs
+    monkeypatch.setattr(store, "DB_PATH", db)
+    # conftest makes embeddings unavailable, as with no key or no network.
+    assert [e.doc_id for e in retriever.retrieve("heavy bleeding")] == [first]
+    assert "using BM25 alone" in caplog.text
 
 
 def test_store_search_turns_duckdb_errors_into_store_unavailable(tmp_path):

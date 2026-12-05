@@ -65,10 +65,25 @@ never health claims.
 - SQL BM25 now scores dev Hit@5 0.76 / capped Recall@5 0.43 with context, 0.76 / 0.42 on the
   question alone; the in-memory BM25 scores 0.80 / 0.42 and 0.80 / 0.36. Each misses different
   questions (SQL misses q010, the other late-period question). We switched anyway: recall is the
-  same or better, and hybrid retrieval (D37) is built on the SQL store. The hybrid numbers decide.
+  same or better, and hybrid retrieval (D37) is built on the SQL store.
+- Hybrid decided it (dev, 25 items, Hit@5 / capped Recall@5, question + context; question only):
+  vector alone 0.88 / 0.53; 0.80 / 0.48. Hybrid 0.88 / 0.60; 0.88 / 0.59. On the question alone,
+  hybrid hits 3 questions SQL BM25 misses (q004, q010, q031) and 2 the in-memory BM25 misses (q004,
+  q036), and loses none; it beats vectors alone on q035 and q036. So both lists stay.
+- All retrievers miss q001 ("what each cycles are"), q014 ("kinda grey") and q045 ("exam is coming
+  up"): vague, everyday wording, which the query rewrite (D37) is meant to fix.
+- RRF scores come from ranks only, so the top score is about 0.03 for every question, out-of-scope
+  ones included. The "I don't know" cutoff can't use it; it needs the cosine or BM25 score.
 - If the store can't be used (duckdb not installed, no store built, a DuckDB error), retrieval
   falls back to the in-memory BM25 and logs a warning. Because the tokenizers differ, the fallback
   can rank different documents for the same question.
+- `python -m rag.embed` fills `embeddings` with `text-embedding-3-small` vectors (D37), sending only
+  chunks with no vector or whose text changed. At question time her question is embedded too, and
+  BM25 and cosine similarity are merged by RRF in one SQL query (exact search, no vector index:
+  about 1,500 chunks). The `vss` extension isn't needed: `array_cosine_similarity` is built in.
+- Offline or without a key, embedding her question fails (10-second timeout) and retrieval uses
+  SQL BM25 alone (logged). `fts` was installed by `rag.store`, so that needs no network. Without
+  the store, the in-memory BM25 answers.
 - The fetch cache keeps text only, not which lines were headings, so `chunks.heading` is empty
   for now.
 

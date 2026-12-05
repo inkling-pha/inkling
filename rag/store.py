@@ -10,6 +10,7 @@ rebuild it, or retrieval keeps using the old copy.
 """
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 from rag.corpus import CORPUS_DIR, REPO_ROOT, Chunk, load_chunks, manifest
@@ -73,11 +74,53 @@ ranked AS (
     FROM scored
     WHERE bm25 IS NOT NULL  -- NULL: the chunk shares no word with the query
 )
-SELECT r.bm25, r.doc_id, r.chunk_id, d.source_org, d.title, d.url, r.text, r.position
+SELECT r.bm25 AS score, r.doc_id, r.chunk_id, d.source_org, d.title, d.url, r.text, r.position
 FROM ranked AS r
 JOIN documents AS d USING (doc_id)
 WHERE r.rank_in_doc <= $max_per_doc
 ORDER BY r.bm25 DESC, r.chunk_id
+LIMIT $k
+"""
+
+# Hybrid (D37): rank chunks by BM25 and by cosine similarity to the question's vector, then merge
+# the two rankings with reciprocal rank fusion, 1 / (60 + rank) from each list a chunk appears in.
+# $use_bm25 and $use_vectors (1 or 0) switch a list off, so the eval can measure each one alone.
+HYBRID = """
+WITH bm25 AS (
+    SELECT chunk_id, row_number() OVER (ORDER BY score DESC, chunk_id) AS rank
+    FROM (
+        SELECT chunk_id, fts_main_chunks.match_bm25(chunk_id, $query, k := $k1, b := $b) AS score
+        FROM chunks
+    )
+    WHERE score IS NOT NULL
+),
+vectors AS (
+    SELECT chunk_id,
+           row_number() OVER (
+               ORDER BY array_cosine_similarity(embedding, $vector::FLOAT[1536]) DESC, chunk_id
+           ) AS rank
+    FROM embeddings
+    WHERE embed_model = $model
+),
+fused AS (
+    SELECT chunk_id,
+           coalesce($use_bm25 / (60 + b.rank), 0)
+           + coalesce($use_vectors / (60 + v.rank), 0) AS rrf
+    FROM bm25 AS b
+    FULL OUTER JOIN vectors AS v USING (chunk_id)
+),
+ranked AS (
+    SELECT f.rrf, c.doc_id, c.chunk_id, c.position, c.text,
+           row_number() OVER (PARTITION BY c.doc_id ORDER BY f.rrf DESC, c.position) AS rank_in_doc
+    FROM fused AS f
+    JOIN chunks AS c USING (chunk_id)
+    WHERE f.rrf > 0
+)
+SELECT r.rrf AS score, r.doc_id, r.chunk_id, d.source_org, d.title, d.url, r.text, r.position
+FROM ranked AS r
+JOIN documents AS d USING (doc_id)
+WHERE r.rank_in_doc <= $max_per_doc
+ORDER BY r.rrf DESC, r.chunk_id
 LIMIT $k
 """
 
@@ -159,11 +202,50 @@ def build(db_path: Path = DB_PATH, corpus_dir: Path = CORPUS_DIR) -> dict[str, i
         }
 
 
-def search(
-    query: str, k: int, max_per_doc: int, db_path: Path | None = None
-) -> list[tuple[float, Chunk]]:
-    """Top-k (BM25 score, chunk) pairs, at most max_per_doc per document.
+def embed_missing(
+    embed: Callable[[list[str]], list[list[float]]], model: str, db_path: Path = DB_PATH
+) -> dict[str, int]:
+    """Embed the chunks that have no vector for this model, or whose text changed since."""
+    if duckdb is None:
+        raise RuntimeError(INSTALL_HINT)
+    with duckdb.connect(str(db_path)) as con:
+        todo = con.execute(
+            """
+            SELECT c.chunk_id, c.text FROM chunks AS c
+            LEFT JOIN embeddings AS e ON e.chunk_id = c.chunk_id AND e.embed_model = ?
+            WHERE e.chunk_id IS NULL OR e.text_hash <> md5(c.text)
+            ORDER BY c.chunk_id
+            """,
+            [model],
+        ).fetchall()
+        if todo:
+            vectors = embed([text for _, text in todo])
+            con.execute("BEGIN")
+            con.executemany(
+                "INSERT OR REPLACE INTO embeddings VALUES (?, ?, md5(?), ?)",
+                [
+                    [chunk_id, model, text, vector]
+                    for (chunk_id, text), vector in zip(todo, vectors, strict=True)
+                ],
+            )
+            con.execute("COMMIT")
+        total = con.execute("SELECT count(*) FROM embeddings WHERE embed_model = ?", [model])
+        return {"embedded": len(todo), "total": total.fetchone()[0]}
 
+
+def search(
+    query: str,
+    k: int,
+    max_per_doc: int,
+    db_path: Path | None = None,
+    vector: list[float] | None = None,
+    model: str = "",
+    use_bm25: bool = True,
+    use_vectors: bool = True,
+) -> list[tuple[float, Chunk]]:
+    """Top-k (score, chunk) pairs, at most max_per_doc per document.
+
+    Without a vector: BM25, scored by BM25. With the question's vector: hybrid, scored by RRF.
     Raises StoreUnavailable when the store can't be searched, so the caller can fall back.
     """
     path = db_path or DB_PATH
@@ -172,16 +254,25 @@ def search(
     if not path.exists():
         raise StoreUnavailable(f"No RAG store at {path}. Run: python -m rag.store")
     params = {"query": query, "k1": K1, "b": B, "max_per_doc": max_per_doc, "k": k}
+    sql = SEARCH
+    if vector is not None:
+        sql = HYBRID
+        params |= {
+            "vector": vector,
+            "model": model,
+            "use_bm25": int(use_bm25),
+            "use_vectors": int(use_vectors),
+        }
     try:
         with duckdb.connect(str(path), read_only=True) as con:
             con.execute("LOAD fts")
-            cursor = con.execute(SEARCH, params)
+            cursor = con.execute(sql, params)
             names = [column[0] for column in cursor.description]
             rows = [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
     except duckdb.Error as err:
         raise StoreUnavailable(str(err)) from err
     # Columns map to Chunk fields by name, so reordering the SELECT can't swap title and url.
-    return [(row.pop("bm25"), Chunk(**row)) for row in rows]
+    return [(row.pop("score"), Chunk(**row)) for row in rows]
 
 
 if __name__ == "__main__":

@@ -1,7 +1,10 @@
-"""Retrieval metrics on the dev questions: python -m evals.rag.run [--retriever memory]
+"""Retrieval metrics on the dev questions: python -m evals.rag.run [--retriever hybrid]
 
---retriever: duckdb (default, the SQL store; build it with python -m rag.store) or memory (the
-in-memory BM25 fallback). Neither falls back to the other here, so the numbers are what they say.
+--retriever, none falling back to another here, so the numbers are what they say:
+- duckdb (default): BM25 in SQL over the store (python -m rag.store). No key needed.
+- memory: the in-memory BM25 fallback.
+- vector, hybrid: vector search alone, and BM25 + vectors merged by RRF (D37). These embed each
+  question, so they need OPENAI_API_KEY and python -m rag.embed run first.
 Dev only: test.jsonl is held out. Scores in-scope education/both questions against
 references/dev.jsonl (see the README): Hit@5 is the headline, capped Recall@5 a diagnostic.
 The main numbers search with the question plus its context (what the app could send with the
@@ -13,17 +16,23 @@ Prints aggregates and question ids only, never document text.
 import argparse
 import json
 from collections import defaultdict
+from functools import partial
 from pathlib import Path
 from statistics import mean, median
 
 from rag.corpus import load_chunks
-from rag.retriever import MAX_PER_DOC, search_duckdb, search_memory
+from rag.retriever import MAX_PER_DOC, search_duckdb, search_hybrid, search_memory
 
 HERE = Path(__file__).parent
 DEV = HERE / "questions" / "dev.jsonl"
 REFERENCES = HERE / "references" / "dev.jsonl"
 K = 5
-RETRIEVERS = {"duckdb": search_duckdb, "memory": search_memory}
+RETRIEVERS = {
+    "duckdb": search_duckdb,
+    "memory": search_memory,
+    "vector": partial(search_hybrid, use_bm25=False),
+    "hybrid": search_hybrid,
+}
 
 
 def read_jsonl(path: Path) -> list[dict]:
