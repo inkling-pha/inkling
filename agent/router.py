@@ -64,6 +64,7 @@ def _red_flag_response(
 ) -> AgentResponse:
     return AgentResponse(
         mode=mode,
+        response_type="escalate",
         text=result.reason,
         uncertainty_note="Triggered by a safety rule (D5), not the AI.",
         safety="red_flag",
@@ -77,6 +78,8 @@ def _red_flag_response(
 def _fertility_decline(mode: Literal["education", "summary"], est) -> AgentResponse:
     return AgentResponse(
         mode=mode,
+        response_type="decline",
+        decline_reason="fertility_timing",
         text=DECLINE_TEXT,
         data_chips=[_phase_chip(est)],
         uncertainty_note="Out of scope: no fertility-timing advice (D25).",
@@ -105,13 +108,16 @@ def respond(
 
     evidence, canned = _retrieve(question, {"phase": est.phase})
     evidence = strip_fertility_timing(evidence)
+    declined = False
     if canned:
         text, cited, fallback_used = CANNED_TEXT, evidence, True
     else:
         a = answer(question, evidence)
-        text, cited, fallback_used = a.text, a.cited, a.fallback_used
+        text, cited, fallback_used, declined = a.text, a.cited, a.fallback_used, a.declined
     return AgentResponse(
         mode=mode,
+        response_type="decline" if declined else "answer",
+        decline_reason="no_sources" if declined else None,
         text=text,
         evidence_chips=cited,
         data_chips=[_phase_chip(est)],

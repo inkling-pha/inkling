@@ -1,7 +1,7 @@
 """Interface contracts between layers. Single source of truth.
 
-DRAFT (v0.1): a starting point, not final. Expect fields to change as we learn what data is
-actually accessible (Google Health API fields, mcPHASES schema, check-in design).
+v0.2 (D33, D38, D42): adds `response_type`, `decline_reason`, `general_tips` and mode "both" to
+AgentResponse, and the CycleHistory contract. Still a draft: fields change as we learn.
 
 Changing a model? Update the matching fixture in contracts/fixtures/ in the same PR,
 bump SCHEMA_VERSION, and add an entry to docs/decisions.md.
@@ -12,13 +12,18 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "0.1"
+SCHEMA_VERSION = "0.2"
 
 DataSource = Literal["real", "synthetic"]
 MixedSource = Literal["real", "synthetic", "mixed"]
 Bleeding = Literal["none", "spot", "light", "medium", "heavy"]
 Phase = Literal["menstrual", "follicular", "ovulatory", "luteal", "unknown"]
 Safety = Literal["none", "caution", "red_flag"]
+Mode = Literal["education", "summary", "both"]  # from what the answer cites (D30)
+ResponseType = Literal["answer", "decline", "escalate"]
+DeclineReason = Literal[
+    "out_of_scope", "no_sources", "not_enough_data", "fertility_timing", "no_consent"
+]
 
 
 class Contract(BaseModel):
@@ -81,6 +86,38 @@ class PhaseEstimate(Contract):
     chart_ref: str | None = None  # key the app resolves to a chart, e.g. "cycle_clock"
 
 
+class Cycle(Contract):
+    """One cycle: from a period start to the day before the next. The latest may still be going."""
+
+    start: date
+    period_end: date  # last logged bleeding day of the period that starts the cycle
+    period_days: int = Field(ge=1)
+    length_days: int | None = Field(None, ge=1)  # None while the cycle is still going
+
+    @model_validator(mode="after")
+    def _ordered(self):
+        if self.period_end < self.start:
+            raise ValueError("period_end is before start")
+        return self
+
+
+class CycleHistory(Contract):
+    """Her logged cycles, for the context card (D14), Trends (D32) and history red flags (D5).
+
+    Returned by signals.cycle_history(user_id). Trends lines DailyRecords up by cycle day from
+    these starts, so the chart and the agent use the same boundaries. The usual lengths are None
+    until she has enough finished cycles of her own; `cycles_used` says how many they're based on.
+    """
+
+    user_id: str
+    as_of: date
+    cycles: list[Cycle] = []  # oldest first
+    usual_cycle_days: int | None = Field(None, ge=1)
+    usual_period_days: int | None = Field(None, ge=1)
+    cycles_used: int = Field(0, ge=0)  # finished cycles behind usual_cycle_days
+    source: MixedSource
+
+
 # --- rag -> agent -------------------------------------------------------------
 
 
@@ -113,7 +150,9 @@ class Escalation(Contract):
 
 
 class AgentResponse(Contract):
-    mode: Literal["education", "summary"]
+    mode: Mode
+    response_type: ResponseType
+    decline_reason: DeclineReason | None = None  # set exactly when response_type is "decline"
     text: str
     evidence_chips: list[Evidence] = []
     data_chips: list[DataChip] = []
@@ -121,9 +160,20 @@ class AgentResponse(Contract):
     safety: Safety
     escalation: Escalation | None = None
     fallback_used: bool = False  # true when a cached/canned path answered instead of the live one
+    # "General tip, not from our sources" (D38): 1-2 short options, only on a plain answer,
+    # never on a fallback (the LLM answer it came with was dropped).
+    general_tips: list[str] = Field([], max_length=2)
 
     @model_validator(mode="after")
-    def _red_flag_escalates(self):
+    def _consistent(self):
         if self.safety == "red_flag" and self.escalation is None:
             raise ValueError("safety='red_flag' requires an escalation")
+        if (self.response_type == "escalate") != (self.safety == "red_flag"):
+            raise ValueError("response_type='escalate' exactly when safety='red_flag'")
+        if (self.response_type == "decline") != (self.decline_reason is not None):
+            raise ValueError("decline_reason is set exactly when response_type='decline'")
+        if self.general_tips and (
+            self.response_type != "answer" or self.safety != "none" or self.fallback_used
+        ):
+            raise ValueError("general_tips only on a live answer with safety='none' (D38)")
         return self

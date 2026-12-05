@@ -30,7 +30,7 @@ In short:
 | 9 | App | New Trends tab. Changes to Check-in and Ask | Decided | D32 |
 | 10 | Fallbacks | One per dependency. Red flags never need the LLM | Decided | D6 |
 | 11 | Escalation | Template escalation, fixed care links. Clinician summary cut for Dec 11 | Decided | D33, D16 |
-| 12 | Contracts v0.2 | `response_type`, `decline_reason`, `CycleHistory`, `general_tips` | Decided | D33, D38 |
+| 12 | Contracts v0.2 | `response_type`, `decline_reason`, `CycleHistory`, `general_tips` | Decided | D33, D38, D42 |
 | 13 | General tips | Optional, labeled "not from our sources", low-risk topics only | Decided | D38 |
 
 ## 1–3. Data side
@@ -256,21 +256,29 @@ All handoffs are Pydantic models in `contracts/models.py`. Example payloads are 
 
 | Handoff | Contract | Entry point | v0.2 |
 |---|---|---|---|
-| app → signals | `CheckIn` | `save_checkin(user_id, date, checkin)` | **new** |
-| app → signals | sync status | `sync(user_id)` | **new** |
+| app → signals | `CheckIn` | `save_checkin(user_id, date, checkin)` | already in signals (PR #8) |
+| app → signals | sync status | `sync(user_id)` | already in signals (PR #9). No `SyncStatus` contract yet |
 | signals → agent, app | `DailyRecord`, `PhaseEstimate` | `get_daily_records(user_id)`, `estimate_phase(user_id)` | unchanged |
 | signals → agent, app | `CycleHistory` | `cycle_history(user_id)` | **new contract** |
 | rag → agent | `Evidence` | `retrieve(query, user_context) -> list[Evidence]` | unchanged |
-| agent → app | `AgentResponse` | `respond(question, user_id, history)` | `mode` param removed |
+| agent → app | `AgentResponse` | `respond(question, user_id, history)` | new fields. The `mode` param stays until the context card exists (D42) |
 
-**Contracts v0.2** (separate PR: models + fixtures + `SCHEMA_VERSION` + decisions entry together, per CLAUDE.md)
-- `AgentResponse.response_type`: answer, decline or escalate. Escalate always means `safety = "red_flag"`.
-- `AgentResponse.decline_reason`: the reasons in section 9.
+**Contracts v0.2, as built** (PR #21, D42; `SCHEMA_VERSION` 0.2)
+- `AgentResponse.response_type`: answer, decline or escalate. Escalate exactly when `safety = "red_flag"`.
+- `AgentResponse.decline_reason`: the reasons in section 9, set exactly when declining.
 - `mode`: education, summary or both. Matches the eval set.
-- `PhaseEstimate`: add `next_period_window`, drop `ovulation_est_date`, `ovulation_window` past dates only (D34).
-- Birth control method history (D35). Where it lives is open.
-- `AgentResponse.general_tips`: optional, labeled "not from our sources". Hidden on caution, red flag or decline (D38).
+- `AgentResponse.general_tips`: 0–2, labeled "not from our sources". Only on a live answer with
+  `safety = "none"`: never on a caution, red flag, decline or fallback (D38).
+- `CycleHistory`: her cycles (start, period end, period days, length) and her usual lengths once
+  she has 2 cycles of her own.
+- The model rejects combinations that break these rules, so a wrong one fails a test.
+
+**Not in v0.2:**
+- `PhaseEstimate`: `next_period_window`, drop `ovulation_est_date`, past-only `ovulation_window`
+  (D34, a "maybe").
+- Birth control method history (D35, cut for Dec 11, D16).
 - `CheckIn` red-flag fields: added together with check-in red flags (a "maybe", D16).
+- A `SyncStatus` contract for the app.
 
 Every contract carries a `source` (real, synthetic or mixed) so the UI can label it.
 
@@ -294,7 +302,8 @@ Update when something becomes real.
 
 | Component | Status | Notes |
 |---|---|---|
-| Contracts + fixtures | real | v0.1. v0.2 is decided (D33, D38), not built yet |
+| Contracts + fixtures | real | v0.2 (D33, D38, D42): `response_type`, `decline_reason`, `general_tips`, mode "both", `CycleHistory`. D34's fields not yet (a "maybe") |
+| signals: cycle history | real | `cycle_history(user_id)` in `signals.stub`, from the same period rules as the phase estimate. Not used by the app or agent yet (context card, Trends) |
 | signals: records | real | Fitbit parsed into `DailyRecord` and stored (PR #8). Users with nothing stored get the fixture |
 | signals: sync | real, not wired | `sync(user_id)` pulls new days (PR #9). The app doesn't call it yet |
 | signals: phase estimate | real (calendar) | From logged periods; `unknown` without one (PR #9). Doesn't use the detector yet. Ovulation fields stay empty (D34) |

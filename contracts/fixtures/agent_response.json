@@ -1,5 +1,7 @@
 {
   "mode": "education",
+  "response_type": "answer",
+  "decline_reason": null,
   "text": "STUB answer. Your temperature has been a bit higher than your usual for the last two days, a pattern that often shows up after ovulation. This is an estimate, not a diagnosis.",
   "evidence_chips": [
     {
@@ -13,10 +15,18 @@
     }
   ],
   "data_chips": [
-    {"label": "Estimated phase", "value": "luteal (day 17)", "chart_ref": "cycle_clock", "source": "synthetic"}
+    {
+      "label": "Estimated phase",
+      "value": "luteal (day 17)",
+      "chart_ref": "cycle_clock",
+      "source": "synthetic"
+    }
   ],
   "uncertainty_note": "Ovulation estimate window is Oct 17 to Oct 21 (confidence 0.55). One night of temperature data is missing.",
   "safety": "none",
   "escalation": null,
-  "fallback_used": false
+  "fallback_used": false,
+  "general_tips": [
+    "STUB tip, not from our sources. Some people feel better with extra rest on days like this."
+  ]
 }

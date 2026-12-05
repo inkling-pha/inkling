@@ -47,6 +47,7 @@ How this log works:
 | D38 | Labeled general tips | decided | Low-risk tips, labeled "not from our sources". Updates D27 |
 | D39 | Runtime judge | decided | Code checks, then a judge that can only make answers stricter. Replaces D31 |
 | D40 | RAG storage | decided | Corpus, chunks and embeddings in DuckDB with keys; retrieval is SQL with RRF |
+| D42 | Contracts v0.2 as built | proposed | Response fields checked against each other; `CycleHistory` shape |
 
 History and merged entries, kept below for the record: D3 (contract v0.1 changes), D11 (merged into
 D18), D22 and D23 (merged into D19).
@@ -426,6 +427,7 @@ D18), D22 and D23 (merged into D19).
 - **Settled (2026-12-04):** an optional `general_tips` slot on `AgentResponse` (D38). `CheckIn`
   red-flag fields are added together with check-in red flags (a "maybe", D16). The clinician
   summary is cut for Dec 11 (D16).
+- **Built:** as D42 (PR #21), which records the as-built fields and checks.
 
 ### D34. Ovulation dates look back only; a next-period window is the likely window
 - **Date:** 2026-11-20, decided 2026-11-22 (team) · **Status:** decided. Updates D28's "likely window".
@@ -573,3 +575,34 @@ D18), D22 and D23 (merged into D19).
 - **Considered:** JSON files + a vector cache file (simplest, no schema or queries). SQLite (already
   used by signals, but no vector or BM25 functions without extensions). A vector database (overkill
   for ~1,500 chunks).
+
+### D42. Contracts v0.2 as built
+- **Date:** 2026-12-05 · **Status:** proposed (in the contracts v0.2 PR). Builds D33 and D38's slot.
+- **Decision:**
+  - `SCHEMA_VERSION` 0.2. `AgentResponse` gets `response_type` (required), `decline_reason`,
+    `general_tips` (0–2) and `mode = "both"`. The model rejects combinations that break the rules:
+    - `escalate` exactly when `safety = "red_flag"` (D33).
+    - `decline_reason` set exactly when `response_type = "decline"`.
+    - `general_tips` only on an `answer` with `safety = "none"` (D38: no tip on a caution, decline
+      or red flag), and not on a fallback (`fallback_used`): the LLM answer the tip came with was
+      dropped. "Worth asking a clinician" can't be checked here; the judge does that (D39).
+  - New `CycleHistory` (signals → agent, app), from `signals.cycle_history(user_id)`:
+    - `cycles`: oldest first, each with `start`, `period_end`, `period_days` and `length_days`
+      (None for the cycle still going).
+    - `usual_cycle_days`, `usual_period_days`: medians of her last 6, None until she has 2 of her
+      own (`cycles_used` says how many). Callers show the population default as a default, not as hers.
+    - No daily series: Trends lines `DailyRecord`s up by cycle day from these starts, so the chart
+      and the agent share the same boundaries (D32).
+  - Built on the same period rules as `estimate_phase` (`signals/cycle.py`).
+  - Known limit, accepted for the demo: a period she doesn't log merges two cycles into one long
+    one (e.g. 58 days). The median of her last 6 softens it; `estimate_phase` has the same limit.
+  - Not in this PR: `save_checkin` and `sync` already exist in signals (PRs #8, #9). D34's fields are
+    a "maybe" (D16). `CheckIn` red-flag fields come with check-in red flags (D33).
+- **Wiring today:** the router sets `escalate` on a red flag, `decline` + `fertility_timing` on the
+  fertility rule, `decline` + `no_sources` when the LLM declines or nothing is retrieved. Nothing
+  fills `general_tips`, `out_of_scope`, `not_enough_data` or `no_consent` yet (D38, decline cards,
+  context card). The `mode` param and toggle stay until the context card exists.
+- **Why:** Checking the combinations in the contract means the decline cards and tips UI can trust
+  the fields, and a wrong combination fails a test instead of reaching the demo.
+- **Considered:** `response_type` with a default of "answer" (smaller diff, but a forgotten decline
+  would pass silently). A daily series inside `CycleHistory` (duplicates `DailyRecord`).

@@ -22,6 +22,7 @@ def respond(
     window = est.ovulation_window
     return AgentResponse(
         mode=mode,
+        response_type="answer",
         text=f"STUB {mode} answer to: {question!r}",
         evidence_chips=evidence,
         data_chips=[

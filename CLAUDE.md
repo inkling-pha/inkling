@@ -25,7 +25,7 @@ cycle using Fitbit data and trusted sources. It is a course project and **not a 
 - `docs/decisions.md` starts with an index of every decision and its status. Anything marked **proposed**,
   **open** or **team choice** isn't settled: don't build on it until the team agrees.
 - Layers: `signals/`, `rag/`, `agent/`, `app/`. They talk only through the models in `contracts/models.py`.
-- Contracts, fixtures and stubs are a **v0.1 draft** and will change as we learn what data is accessible.
+- Contracts, fixtures and stubs are a **v0.2 draft** (D42) and will change as we learn what data is accessible.
 - Work on whichever layer your task touches. Keep changes to a layer's internals inside that layer.
 - **Changing a contract:** update `contracts/models.py`, the matching `contracts/fixtures/*.json`,
   bump `SCHEMA_VERSION`, and add an entry to `docs/decisions.md`, all in the same PR.
