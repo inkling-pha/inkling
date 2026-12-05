@@ -28,7 +28,10 @@ pytest
 python -m streamlit run app/streamlit_app.py
 ```
 
-Copy `.env.example` to `.env` when you need API keys. To get the mcPHASES dataset (each person
+Copy `.env.example` to `.env` when you need API keys. Two things that catch people: a variable
+exported in your shell (e.g. `OPENAI_MODEL`) wins over `.env`, and the app only reads `.env` when
+it starts, so restart Streamlit after editing it. If answers fall back, the terminal running
+Streamlit says why. To get the mcPHASES dataset (each person
 signs the PhysioNet data use agreement), see [data/README.md](data/README.md#getting-mcphases).
 
 ## Layers

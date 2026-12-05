@@ -6,20 +6,26 @@ LLM never overrides a rule). "summary" mode still delegates to agent.stub: routi
 two modes (D7) and what user data may reach an LLM (D14) are still open, so summary stays
 data-chips-only until those are decided.
 
-No LLM is wired yet (D8's model name and D14 are open), so an education answer is retrieval plus
-a template, not generated prose — `fallback_used` only flags when even retrieval itself fell back
-to the canned fixture (e.g. the corpus hasn't been fetched locally: `python -m rag.corpus`).
+Education answers go through agent.answer: one LLM call over the retrieved chunks, code output
+checks, and "what our sources say" if the LLM is down or fails the checks twice (D30, D31, D6).
+No user data reaches the LLM yet: the context card and its opt-in (D14) aren't built.
+`fallback_used` flags either fallback: the snippets instead of an LLM answer, or the canned fixture
+when the corpus hasn't been fetched locally (`python -m rag.corpus`).
 """
 
+import logging
 from typing import Literal
 
 from agent import safety
+from agent.answer import answer
 from agent.fertility_guard import DECLINE_TEXT, is_fertility_timing, strip_fertility_timing
 from agent.stub import respond as stub_respond
 from contracts import AgentResponse, DataChip, Escalation, Evidence
 from rag.retriever import retrieve as live_retrieve
 from rag.stub import retrieve as canned_retrieve
 from signals.stub import estimate_phase
+
+log = logging.getLogger(__name__)
 
 
 def _phase_chip(est) -> DataChip:
@@ -41,23 +47,16 @@ def _uncertainty_note(est) -> str:
 def _retrieve(question: str, user_context: dict) -> tuple[list[Evidence], bool]:
     try:
         return live_retrieve(question, user_context), False
-    except Exception:
+    except Exception as e:
         # Corpus not fetched locally, or another retrieval failure (D6's fallback).
+        log.warning("Retrieval failed, showing the canned example: %s", type(e).__name__)
         return canned_retrieve(question, user_context), True
 
 
-def _education_text(question: str, evidence: list[Evidence], fallback_used: bool) -> str:
-    if fallback_used:
-        return (
-            "I couldn't reach the trusted-source index just now, so here's a saved example "
-            "instead of a live search."
-        )
-    if not evidence:
-        return "I don't know — nothing in the trusted sources matches this well enough to answer."
-    return (
-        f"No AI summary yet (D14) — here is what the trusted sources say that's closest to "
-        f'"{question}":'
-    )
+CANNED_TEXT = (
+    "I couldn't reach the trusted-source index just now, so here's a saved example "
+    "instead of a live search."
+)
 
 
 def _red_flag_response(
@@ -104,12 +103,17 @@ def respond(
     if mode == "summary":
         return stub_respond(question, user_id, mode).model_copy(update={"safety": result.safety})
 
-    evidence, fallback_used = _retrieve(question, {"phase": est.phase})
+    evidence, canned = _retrieve(question, {"phase": est.phase})
     evidence = strip_fertility_timing(evidence)
+    if canned:
+        text, cited, fallback_used = CANNED_TEXT, evidence, True
+    else:
+        a = answer(question, evidence)
+        text, cited, fallback_used = a.text, a.cited, a.fallback_used
     return AgentResponse(
         mode=mode,
-        text=_education_text(question, evidence, fallback_used),
-        evidence_chips=evidence,
+        text=text,
+        evidence_chips=cited,
         data_chips=[_phase_chip(est)],
         uncertainty_note=_uncertainty_note(est),
         safety=result.safety,
