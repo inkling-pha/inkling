@@ -33,10 +33,11 @@ Status: **To do** · **In review** (PR open) · **Maybe** (only if time, D16) ·
 | Task | Status | PR |
 |---|---|---|
 | 1 chunk per doc in retrieval; keep the reviewed copy when an `EXCLUDE` span is missing | In review | #16 |
-| Hero question retrieval: add it to the dev set; "late" currently pulls the late-pill pages (D36) | To do | |
-| Corpus, chunks and embeddings in DuckDB with a schema; retrieval as SQL (D40) | To do | |
-| Hybrid retrieval (BM25 + embeddings) + query rewrite, BM25 as the fallback (D37) | To do | |
-| "I don't know" retrieval-score cutoff, tuned on the dev IDK items (after hybrid) | To do | |
+| Hero question retrieval: add it to the dev set (q057, D36). Hit with every retriever; dev now 25 scored items | In review | |
+| Corpus, chunks and embeddings in DuckDB with a schema; retrieval as SQL (D40). SQL BM25 with our stopword list: dev Hit@5 / capped Recall@5 0.76 / 0.42 (in-memory BM25 0.80 / 0.36) | In review | |
+| Hybrid retrieval (BM25 + embeddings) + query rewrite, BM25 as the fallback (D37). Dev, her question alone: hybrid 0.88 / 0.59, plus the rewrite 0.92 / 0.69 | In review | |
+| Confirm the query rewrite model: `gpt-4.1-mini` (D41, proposed). OpenAI marks it deprecated; a replacement needs a dev run | TBD | |
+| "I don't know" retrieval-score cutoff, tuned on the dev IDK items (after hybrid). The RRF score is rank-only (~0.03 for every question), so use the cosine or BM25 score | To do | |
 | Write the 24 test references (a second person reviews), then freeze the test split | To do | |
 | Answer metrics: groundedness, key-point coverage, IDK accuracy, rule pass rate (`evals/rag/README.md`). After #15 | To do | |
 
@@ -210,10 +211,6 @@ Build a thin end-to-end slice first, then make each layer real. A polished UI ov
 **RAG**
 - [x] Full corpus indexed
 - [x] Limit retrieval to 1 chunk per doc (`MAX_PER_DOC`): dev Hit@5 0.75 → 0.79, capped Recall@5 0.30 → 0.42
-- [ ] Corpus, chunks and embeddings in DuckDB with a schema; retrieval as SQL (D40): in review. Dev Hit@5 0.75, capped Recall@5 0.42 (in-memory BM25: 0.79 / 0.42)
-- [ ] Hero question in the dev set (q057, D36): in review. Both retrievers hit it with her context; on the question alone, the in-memory BM25 still ranks the CDC late-pill pages first. Dev with 25 items, question + context: SQL 0.76 / 0.43, in-memory 0.80 / 0.42. Question only (what the app sends today): SQL 0.64 / 0.32, in-memory 0.80 / 0.36. With our stopword list in the store instead of DuckDB's: SQL 0.76 / 0.43 and question only 0.76 / 0.42
-- [ ] Hybrid retrieval, BM25 + `text-embedding-3-small` merged by RRF in SQL (D37): in review. Dev Hit@5 / capped Recall@5, question + context 0.88 / 0.60, question only 0.88 / 0.59 (SQL BM25 0.76 / 0.42, vectors alone 0.80 / 0.48). Falls back to BM25 without a key or network
-- [ ] Query rewrite (D37), `gpt-4.1-mini` (D41, proposed): in review. Dev, question only, hybrid: Hit@5 / capped Recall@5 0.88 / 0.59 → 0.92 / 0.69 searching with her question plus the rewrite (rewrite alone 0.92 / 0.62). Median 0.84 s per rewrite; 1 of 31 hit the 2 s timeout and fell back. `gpt-4.1-nano` is shut down; `gpt-4.1-mini` is deprecated (no date), so a replacement needs a dev run later
 - [ ] Citation-grounded answers
 - [ ] Evidence chip UI
 - [ ] Birth control content + missed-log follow-up
