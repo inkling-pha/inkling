@@ -1,34 +1,112 @@
 # Timeline
 
-**Source of truth for schedule and progress** (replaces the shared timeline doc).
-- **This plan is flexible.** Anyone can move, add, split or drop tasks, or shift internal dates, as we learn more. Only the *(course deadline)* dates are fixed.
-- Check a box when the work is merged to `main`.
-- If a date moves, change it here and add a line to [decisions.md](decisions.md).
-- Tasks are grouped by layer, not person. Anyone can pick up anything; mention what you're taking at standup.
+**Source of truth for what's left and what's done.**
+- Anyone can pick up any open task. Say what you're taking in the team chat, then open a PR.
+- When a PR merges, set the task to **Done** with its PR number. Add, split or drop tasks freely.
+- Scope for Dec 11 is in [decisions.md](decisions.md) (D16). Only *(course deadline)* dates are fixed.
 
 ## Key dates
 
-- [x] **Sat Oct 24**: Kickoff
-- [ ] **Wed Oct 28**: Contracts v0.1 agreed. They stay flexible: changes follow the contract-change rule in CLAUDE.md.
-- [ ] **Fri Oct 30**: Week 8 design studio (storyboard, user flow, lo-fi prototype)
-- [x] **Tue Nov 3**: Timed slide dry run, hard stop at 5:00
-- [x] **Fri Nov 6**: Part 2 presentation, slides due by class *(course deadline)*
-- [x] **Wed Nov 11, 11:59 PM ET**: Part 2 written draft due *(course deadline)*
-- [ ] **Sun Nov 15**: Walking skeleton works end to end
-- [ ] **Thu Nov 19**: Integration #1 with all real components (moved off Quiz 2 day, see D17)
-- [ ] **Wed Dec 2**: Feature freeze, bug fixes only after this
 - [ ] **Fri Dec 4**: Integration checkpoint + mock demo *(course deadline)*
-- [ ] **Wed Dec 9**: Poster printed
-- [ ] **Fri Dec 11**: Showcase: 1-min pitch, poster, live demo *(course deadline)*
+- [ ] **Fri Dec 11**: Showcase: 1-min pitch + live demo *(course deadline; we're not making a poster)*
 - [ ] **Wed Dec 16, 11:59 PM ET**: Technical writeup due, tentative *(course deadline)*
 
-Other class dates: Quiz 2 on Fri Nov 20; no class on Fri Nov 27 (Thanksgiving).
+Past dates (kickoff through the Dec 2 freeze) are in the archive at the bottom.
+
+## Open work
+
+Status: **To do** · **In review** (PR open) · **Maybe** (only if time, D16) · **TBD** (not decided yet) · **Done**.
+
+### Agent
+| Task | Status | PR |
+|---|---|---|
+| LLM-written education answers: code checks, regenerate once, fallback (D30, D31, D8) | In review | #15 |
+| Fertility guard: a broad pattern for questions and answers ("fertile day", "trying to get pregnant"), the narrow one for snippets so reviewed passages aren't dropped (D25) | To do | |
+| Context card + "Use my data in answers" opt-in (D14). Needs `CycleHistory` | To do | |
+| Labeled general tips, "not from our sources" (D38) | To do | |
+| Runtime judge, stricter-only (D39) | To do | |
+| Decline cards with a next step for each `decline_reason` (D33) | To do | |
+| Red flags on check-in save (D5) | Maybe | |
+| Red flags over her history: 90+ days without a period, 8+ days of bleeding (D5). Needs `CycleHistory` | Maybe | |
+
+### RAG
+| Task | Status | PR |
+|---|---|---|
+| 1 chunk per doc in retrieval; keep the reviewed copy when an `EXCLUDE` span is missing | In review | #16 |
+| Hero question retrieval: add it to the dev set; "late" currently pulls the late-pill pages (D36) | To do | |
+| Corpus, chunks and embeddings in DuckDB with a schema; retrieval as SQL (D40) | To do | |
+| Hybrid retrieval (BM25 + embeddings) + query rewrite, BM25 as the fallback (D37) | To do | |
+| "I don't know" retrieval-score cutoff, tuned on the dev IDK items (after hybrid) | To do | |
+| Write the 24 test references (a second person reviews), then freeze the test split | To do | |
+| Answer metrics: groundedness, key-point coverage, IDK accuracy, rule pass rate (`evals/rag/README.md`). After #15 | To do | |
+
+### Signals
+| Task | Status | PR |
+|---|---|---|
+| ML phase models vs the rules: logistic, random forest, three-over-six (D15). None beat the rules, so writeup only | In review | #17 |
+| `CycleHistory`: feeds the context card, Trends and history red flags (D14, D32) | To do | |
+| Soft "past your usual" flag, so the app and agent can say Maya is late (D36) | Maybe | |
+| Next-period window on the Today card (D34) | Maybe | |
+| Personalization: a base model adjusted per person each cycle (D15 stretch) | TBD | |
+
+### Contracts
+| Task | Status | PR |
+|---|---|---|
+| `response_type`, `decline_reason`, `mode`, `CycleHistory`, `save_checkin`, `sync`, `general_tips` (D33, D38) | To do | |
+| `next_period_window`, drop `ovulation_est_date`, past-only `ovulation_window` (D34) | Maybe | |
+
+### App
+| Task | Status | PR |
+|---|---|---|
+| Trends tab: cycle-day overlay + by-date view with phase bands (D32) | To do | |
+| "Real vs synthetic" label on every data view | To do | |
+| UI polish for phone and laptop: layouts stack on narrow screens, charts and the Cycle Clock resize, chips and cards stay readable. Check each tab at phone width and desktop width | To do | |
+| Save check-ins to the store + log a past period / "last period start" (D13, D15) | Maybe | |
+| Live Fitbit sync on app open, cached data if it fails, synthetic Maya stays the default (D6) | Maybe | |
+
+### Demo and writeup
+| Task | Status | PR |
+|---|---|---|
+| Fix mock-demo feedback | To do | |
+| Cross-check against the rubric and lecture materials, e.g. data management (weeks 5–6: schema design, correct queries), including the signals SQLite store | To do | |
+| Demo script, and confirm the hero question (D36) | TBD | |
+| Fallback demo video | TBD | |
+| Demo laptop setup + offline backup | To do | |
+| Practice the 1-min pitch | To do | |
+| 5 classmate user tests (bonus) | Maybe | |
+| Writeup: what we built (data + model, RAG), results (model eval, RAG, user tests), safety + privacy, what's next + who did what | To do | |
+| Writeup: individual reflections, one per person | To do | |
+| Writeup: merge Tue Dec 15, submit by Wed Dec 16. No claim beyond what the demo showed | To do | |
+
+**Cut for Dec 11 (D16):** clinician summary, birth control onboarding and phases (the interim
+`bc_taken` rule stays), Cycle Clock with a narrowing range, the ML model in the app, and the
+original whiteboard list (sleep-stage model, activity suggestions, slider triggers, action plans,
+FHIR).
+
+## Team rhythm
+- **Standups:** Mon + Thu, 15 min: what shipped, what's blocked, which contract changed. Update this file at standup.
+- **Definition of done:** see CLAUDE.md.
 
 ---
 
-## Part 2: Proposal (Oct 24 – Nov 11)
+## Archive: original plan (Oct 24 – Dec 4)
 
-### Oct 24–25 · Kickoff
+Kept for the record. Unchecked boxes here were either moved to **Open work** above or cut (D16).
+
+### Past dates
+- **Sat Oct 24**: Kickoff
+- **Wed Oct 28**: Contracts v0.1 agreed
+- **Fri Oct 30**: Week 8 design studio
+- **Tue Nov 3**: Timed slide dry run
+- **Fri Nov 6**: Part 2 presentation *(course deadline)*
+- **Wed Nov 11, 11:59 PM ET**: Part 2 written draft *(course deadline)*
+- **Sun Nov 15**: Walking skeleton
+- **Thu Nov 19**: Integration #1 (moved off Quiz 2 day, D17)
+- **Wed Dec 2**: Feature freeze (no longer applies; scope is set in D16)
+
+### Part 2: Proposal (Oct 24 – Nov 11)
+
+#### Oct 24–25 · Kickoff
 **Signals**
 - [x] PhysioNet credentialing + CITI training
 - [x] Claim the course Fitbit and start wearing it
@@ -43,7 +121,7 @@ Other class dates: Quiz 2 on Fri Nov 20; no class on Fri Nov 27 (Thanksgiving).
 - [x] Task board (this file)
 - [x] Draft interface contracts (v0.1 in `contracts/`)
 
-### Oct 26–30 · Week 8 design studio
+#### Oct 26–30 · Week 8 design studio
 **All**
 - [x] Pick the hero question: the one question the demo is built around. For now: "My period is late again and I'm exhausted" (D36)
 - [ ] Agree on contracts v0.1, including the check-in fields (see D5) and the mcPHASES questions (see D25)
@@ -64,7 +142,7 @@ Other class dates: Quiz 2 on Fri Nov 20; no class on Fri Nov 27 (Thanksgiving).
   of ACOG — CDC/FDA/OWH/NICHD; see [safety_rules.md](safety_rules.md), D29)
 - [ ] Storyboard + lo-fi prototype for the studio
 
-### Oct 31 – Nov 2 · Slides (5 min total)
+#### Oct 31 – Nov 2 · Slides (5 min total)
 **Signals**
 - [x] Problem + Maya (1 min)
 - [x] Data + access plan (1 min)
@@ -83,12 +161,12 @@ Candidate feedback questions:
 1. Is a wearable-based ovulation estimate with a visible uncertainty range trustworthy enough to lead the demo, or should education lead?
 2. Besides held-out mcPHASES labels and classmate testing, how else should we check that red-flag escalation fires when it should?
 
-### Nov 3–6 · Present
+#### Nov 3–6 · Present
 - [x] Tue Nov 3: Timed dry run. Each section is presented by whoever built it.
 - [x] Nov 4–5: Fix dry-run issues, second run Thu, submit slides Thu night, pick a note-taker
 - [x] Fri Nov 6: Present. Log peer feedback the same day; anything that changes a plan goes in decisions.md.
 
-### Nov 7–11 · Written draft (five parts)
+#### Nov 7–11 · Written draft (five parts)
 - [x] Problem
 - [x] Data plan
 - [x] Technical approach
@@ -99,11 +177,11 @@ Candidate feedback questions:
 
 ---
 
-## Part 3: Build & Demo (Nov 12 – Dec 16)
+### Part 3: Build & Demo (Nov 12 – Dec 16)
 
 Build a thin end-to-end slice first, then make each layer real. A polished UI over hardcoded data is a named red flag.
 
-### Nov 12–15 · Sprint 0: walking skeleton
+#### Nov 12–15 · Sprint 0: walking skeleton
 **Signals**
 - [x] Synthetic Maya: 4 cycles of 27–36 days with matching RHR and temperature patterns (`data/synthetic/`, PR #12)
 - [x] Stub PhaseEstimate (`signals/stub.py`)
@@ -121,7 +199,7 @@ Build a thin end-to-end slice first, then make each layer real. A polished UI ov
 
 **Gate, Sun Nov 15:** Maya asks the hero question and gets an answer with one evidence chip, end to end.
 
-### Nov 16–19 · Sprint 1: make it real
+#### Nov 16–19 · Sprint 1: make it real
 **Signals**
 - [x] Baselines + temperature-shift / RHR-rise detector (`signals/detector.py`, PR #11)
 - [ ] Phase rules v1 tuned on mcPHASES (D15: rules first)
@@ -169,7 +247,7 @@ UX candidates (not scheduled; raise at standup):
 
 **Gate, Thu Nov 19:** Integration #1. All real components are wired, and what's still mocked is listed in architecture.md.
 
-### Nov 21–25 · Sprint 2: evals (async, Thanksgiving week)
+#### Nov 21–25 · Sprint 2: evals (async, Thanksgiving week)
 **Signals**
 - [ ] Held-out participant eval: phase accuracy, ovulation-day error in days, calibration of the range. Partly done (PR #11): luteal vs not, balanced accuracy 0.64 on 15 held-out people; ovulation-day error and calibration still to do
 - [ ] Missing-data behavior
@@ -188,7 +266,7 @@ UX candidates (not scheduled; raise at standup):
 **Stretch (only with spare time or if an eval calls for it; see architecture.md):** per-user
 parameters + mcPHASES replay eval, LLM red-flag fact extraction, decline review, clinician summary PDF, NPI care lookup.
 
-### Nov 30 – Dec 2 · Harden
+#### Nov 30 – Dec 2 · Harden
 **Signals**
 - [ ] Fall back to cached data if the Fitbit API fails
 - [ ] Tune what the chart shows
@@ -205,36 +283,3 @@ parameters + mcPHASES replay eval, LLM red-flag fact extraction, decline review,
 - [ ] Demo script
 
 **Gate, Fri Dec 4:** Mock demo, run exactly like showcase day, including a live failure and the switch to fallback. Teams red-team each other's agents in this class.
-
-### Dec 5–10 · Polish
-**Signals**
-- [ ] Poster: results charts
-- [ ] Practice the 1-min lightning pitch
-
-**RAG**
-- [ ] Poster: user-test findings + RAG metrics
-- [ ] Fix mock-demo feedback
-
-**Agent / Safety / App**
-- [ ] Poster: architecture diagram + safety stance
-- [ ] Demo laptop setup + offline backup
-- [ ] Print the poster by Wed Dec 9
-
-**Fri Dec 11:** Showcase. Rotate who runs the station and who talks to visitors.
-
-### Dec 12–16 · Writeup
-- [ ] What we built: data + model
-- [ ] What we built: RAG
-- [ ] Results: model eval
-- [ ] Results: RAG + user tests
-- [ ] Safety + privacy stance
-- [ ] What's next + who did what
-- [ ] Individual reflections (one per person)
-- [ ] Merge Tue Dec 15
-- [ ] Submit by Wed Dec 16, 11:59 PM ET. Check that no claim goes beyond what the demo showed.
-
----
-
-## Team rhythm
-- **Standups:** Mon + Thu, 15 min: what shipped, what's blocked, which contract changed. Update this file at standup.
-- **Definition of done:** see CLAUDE.md.
