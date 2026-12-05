@@ -214,7 +214,7 @@ def checkin_view(est: PhaseEstimate) -> None:
 
 def render_response(r: AgentResponse) -> None:
     if r.fallback_used:
-        st.warning("Live answer unavailable. Showing a saved answer, labeled as a fallback.")
+        st.warning("Live answer unavailable. Showing a fallback, not an AI-written answer.")
     if r.safety == "red_flag":
         st.error(f"**Paused: this needs a person. {r.escalation.reason}**")
         st.write(r.text)
@@ -230,8 +230,8 @@ def render_response(r: AgentResponse) -> None:
     st.write(r.text)
     for chip in r.data_chips:
         st.markdown(f"**From your data · {chip.label}:** {chip.value} &nbsp; `data: {chip.source}`")
-    for ev in r.evidence_chips:
-        st.markdown(f"**From trusted sources:** [{ev.source_org}: {ev.title}]({ev.url})")
+    for i, ev in enumerate(r.evidence_chips, 1):
+        st.markdown(f"**[{i}] From trusted sources:** [{ev.source_org}: {ev.title}]({ev.url})")
         with st.expander("See the passage"):
             st.write(ev.snippet)
     st.caption(r.uncertainty_note)
@@ -249,7 +249,8 @@ def ask_view(demo: str) -> None:
 
     st.info(
         "Prototype: the fertility guard and red-flag/caution rules (D5, D25) are live. "
-        "No LLM yet, so education answers are retrieval plus a template, not generated prose."
+        "Education answers are written by an LLM from the trusted sources only, and cite them. "
+        "If it is down, you see what our sources say, word for word."
     )
     mode = st.radio(
         "What are you asking about?",

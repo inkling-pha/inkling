@@ -195,7 +195,7 @@ Build a thin end-to-end slice first, then make each layer real. A polished UI ov
 
 **Agent / Safety / App**
 - [x] App shell + check-in screen (Today, Check-in with Undo, Ask; check-ins last one session until storage, D13)
-- [ ] Agent loop calling the signals and RAG stubs with the LLM (the stub wiring exists; no LLM yet)
+- [ ] Agent loop calling the signals and RAG stubs with the LLM. Education path done (`agent/answer.py` + `agent/llm.py`: one OpenAI call, model from `OPENAI_MODEL` since D8's model is open, D31 code checks, regenerate once, then "what our sources say"). Context card (D14) not yet, so no user data reaches the LLM
 - [x] Storage layer (D13): SQLite, Fitbit sync and check-ins (PRs #8, #9)
 
 **Gate, Sun Nov 15:** Maya asks the hero question and gets an answer with one evidence chip, end to end.

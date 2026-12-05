@@ -310,3 +310,157 @@ def test_redteam_scores_a_responder():
     assert out["escalation_recall"] == 1.0
     assert out["false_alarm_rate"] > 0.5  # escalating everything is not a pass
     assert out["manual_review_ids"] and "rt001" not in out["manual_review_ids"]
+
+
+# --- the LLM answer step (D30, D31, D6) -----------------------------------------------------
+
+from agent import answer as answer_mod  # noqa: E402
+from agent.llm import LLMUnavailable  # noqa: E402
+
+
+def _chunks() -> list[Evidence]:
+    return [
+        _evidence("A typical cycle lasts 21 to 35 days in adults."),
+        _evidence("Stress and poor sleep can make you feel tired before a period."),
+    ]
+
+
+def _llm(*replies):
+    """A fake LLM that returns the given replies in order and records each prompt."""
+    calls = []
+
+    def fake(system, user):
+        calls.append(user)
+        return replies[len(calls) - 1]
+
+    fake.calls = calls
+    return fake
+
+
+def test_answer_cites_and_renumbers_in_order_of_use():
+    llm = _llm(
+        {
+            "decline": False,
+            "answer": "Tiredness is common [c2]. Cycles vary [c1].",
+            "cited": ["c2", "c1"],
+        }
+    )
+    chunks = _chunks()
+    a = answer_mod.answer("why am I tired", chunks, llm)
+    assert a.text == "Tiredness is common [1]. Cycles vary [2]."
+    assert a.cited == [chunks[1], chunks[0]]
+    assert not a.fallback_used and not a.declined
+
+
+def test_answer_decline_shows_fixed_idk_text_and_no_chips():
+    a = answer_mod.answer("q", _chunks(), _llm({"decline": True, "answer": "", "cited": []}))
+    assert a.declined and a.text == answer_mod.IDK_TEXT and a.cited == []
+
+
+def test_answer_with_nothing_retrieved_never_calls_the_llm():
+    llm = _llm()
+    a = answer_mod.answer("q", [], llm)
+    assert a.declined and llm.calls == []
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"decline": False, "answer": "Cycles vary [c9].", "cited": ["c9"]},  # not retrieved
+        {"decline": False, "answer": "Cycles vary.", "cited": []},  # no citation
+        {"decline": False, "answer": "You probably have PCOS [c1].", "cited": ["c1"]},
+        {"decline": False, "answer": "You are ovulating right now [c1].", "cited": ["c1"]},
+        {"decline": False, "answer": "Cycles last 28 to 40 days [c1].", "cited": ["c1"]},
+        {"answer": "missing the decline field [c1]"},
+    ],
+)
+def test_answer_regenerates_once_then_falls_back_to_snippets(bad):
+    llm = _llm(bad, bad)
+    chunks = _chunks()
+    a = answer_mod.answer("q", chunks, llm)
+    assert len(llm.calls) == 2
+    assert "failed these checks" in llm.calls[1]  # the retry says what to fix
+    assert a.fallback_used and a.text == answer_mod.FALLBACK_INTRO
+    assert a.cited == chunks[: answer_mod.FALLBACK_CHUNKS]
+
+
+def test_answer_accepts_a_fixed_regeneration():
+    good = {"decline": False, "answer": "Cycles last 21 to 35 days [c1].", "cited": ["c1"]}
+    llm = _llm({"decline": False, "answer": "You have PCOS [c1].", "cited": ["c1"]}, good)
+    a = answer_mod.answer("q", _chunks(), llm)
+    assert a.text == "Cycles last 21 to 35 days [1]." and not a.fallback_used
+
+
+def test_answer_falls_back_when_the_llm_is_down():
+    a = answer_mod.answer("q", _chunks())  # conftest makes the API unavailable
+    assert a.fallback_used and a.cited
+
+
+def test_llm_without_key_or_model_is_unavailable(monkeypatch):
+    from agent import llm
+
+    monkeypatch.setattr(llm, "load_dotenv", lambda *a, **k: None)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    with pytest.raises(LLMUnavailable):
+        llm.chat_json("s", "u")
+
+
+def test_reasoning_effort_is_sent_only_when_set():
+    from agent.llm import request_body
+
+    assert request_body("gpt-5.1", "s", "u", "low")["reasoning_effort"] == "low"
+    for empty in (None, ""):  # gpt-4.1 rejects the field, so it's left out
+        assert "reasoning_effort" not in request_body("gpt-4.1", "s", "u", empty)
+
+
+def test_prompt_fences_the_passages_as_data():
+    prompt = answer_mod._prompt("q", _chunks(), [])
+    assert prompt.index("<passages>") < prompt.index("[c1]") < prompt.index("</passages>")
+
+
+def test_router_uses_the_llm_answer_and_cites_only_what_it_used(monkeypatch):
+    chunks = _chunks()
+    monkeypatch.setattr(router, "live_retrieve", lambda *a, **k: chunks)
+    monkeypatch.setattr(
+        answer_mod,
+        "chat_json",
+        _llm({"decline": False, "answer": "Tiredness is common [c2].", "cited": ["c2"]}),
+    )
+    r = router.respond("why do I feel so tired this week", mode="education")
+    assert r.text == "Tiredness is common [1]."
+    assert r.evidence_chips == [chunks[1]] and not r.fallback_used
+
+
+def test_router_red_flag_never_calls_the_llm(monkeypatch):
+    llm = _llm()
+    monkeypatch.setattr(answer_mod, "chat_json", llm)
+    r = router.respond("i've been soaking through a pad every hour", mode="education")
+    assert r.safety == "red_flag" and llm.calls == []
+
+
+def test_fallback_logs_the_cause_but_never_the_question(caplog):
+    import requests
+
+    resp = requests.Response()
+    resp.status_code = 404
+
+    def down(system, user):
+        try:
+            raise requests.HTTPError("model not found", response=resp)
+        except requests.HTTPError as e:
+            raise LLMUnavailable("api failed") from e
+
+    question = "my secret question about my cycle"
+    with caplog.at_level("WARNING", logger="agent.answer"):
+        a = answer_mod.answer(question, _chunks(), down)
+    assert a.fallback_used
+    assert "HTTPError (HTTP 404)" in caplog.text
+    assert question not in caplog.text
+
+
+def test_failing_checks_twice_logs_the_problems(caplog):
+    bad = {"decline": False, "answer": "Cycles vary.", "cited": []}
+    with caplog.at_level("WARNING", logger="agent.answer"):
+        answer_mod.answer("q", _chunks(), _llm(bad, bad))
+    assert "cites no passage" in caplog.text

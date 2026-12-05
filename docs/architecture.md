@@ -193,6 +193,9 @@ BM25 alone as the fallback. The LLM already needs the network, and BM25 misses e
 hero question's "late" pulls the late-pill pages. Each part stays only if it improves dev Hit@5 or
 capped Recall@5. Embedding model: `text-embedding-3-small`. Storage and queries: DuckDB (D40). The
 comparison is kept below.
+Built in PR #19. Both parts stayed: on her question alone, dev Hit@5 / capped Recall@5 went from
+0.76 / 0.42 (SQL BM25) to 0.88 / 0.59 (hybrid) and 0.92 / 0.69 (plus the rewrite). The "I don't
+know" cutoff is the closest chunk's cosine, 0.41. Details in docs/sources.md.
 - All three are RAG. Only how chunks are found differs.
 - Compare on the dev set (Hit@5, capped Recall@5). Never on test.
 - Any option: "I don't know" = a retrieval-score cutoff (tuned on dev) + an LLM decline.
@@ -242,7 +245,9 @@ Every outside dependency has a visible fallback (D6). Red flags need none: they 
 | No wearable data | Calendar count from check-ins |
 | No period logged | Phase unknown + "log your last period" |
 | LLM down or slow | "What our sources say": top snippets word for word (search runs locally) + a few canned demo answers |
-| Query rewrite or embeddings down | BM25 on her original question (D37) |
+| Query rewrite down or slow (2 s) | Hybrid search on her question as asked, no "I don't know" cutoff (D37) |
+| Embeddings down | BM25 alone (D37) |
+| RAG store missing or broken | BM25 in Python over the fetched pages; without them, a canned example |
 | Judge down or slow | The code-checked answer, without tips (D39) |
 | Red flag | Rules and templates only. No LLM |
 
@@ -304,7 +309,7 @@ Update when something becomes real.
 | signals: Google Health client | real | Pulls and caches raw Fitbit data |
 | rag: store | real | `rag.store` (D40): `documents`, `chunks` and `embeddings` tables with keys in `data/rag.duckdb`, rebuilt with `python -m rag.store` (one transaction, full-text index rebuilt after each load, vectors kept only while their text hash matches). `embeddings` filled by `python -m rag.embed` (`text-embedding-3-small`, only new or changed chunks). `chunks.heading` is NULL for now |
 | rag: retrieve | real | `rag.retriever`: hybrid (D37), BM25 and cosine similarity over the DuckDB store merged by RRF in one SQL query, 1 chunk per doc via a window function. Without a key or network: SQL BM25 alone; without the store: the in-memory BM25 (each logged, not yet shown to the user; see docs/sources.md). Query rewrite (`rag.rewrite`, `gpt-4.1-mini` proposed, D41): searches with her question plus the rewrite's terms; her question alone if the rewrite fails or takes over 2 s. Fertility terms she didn't use are dropped from the rewrite. "I don't know": with embeddings, returns nothing when the closest chunk's cosine is below 0.41 (`IDK_CUTOFF`), and the agent declines. Only when the rewrite succeeded (on her question alone 4 of 25 answerable dev questions fall below it); never on the BM25 fallbacks. 65 manifest docs, 1,527 chunks, real citations. Passages listed in `rag.corpus.EXCLUDE` (fertility review, D25) are cut before indexing (PR #14). Wired into `agent.router` for "education" mode (PR #10), falling back to `rag.stub`'s canned fixture (`fallback_used=True`) if the corpus hasn't been fetched locally (`python -m rag.corpus`). |
-| agent: respond | partial | `agent.router` (PR #10): fertility guard (D25) and red-flag/caution rules v1 (D5, D29) are live and run before retrieval. Predates D30's fixed pipeline — still mode-toggle based, no context card, no LLM call yet. Rules run on chat messages only, not on check-in save or history yet. |
+| agent: respond | partial | `agent.router` (PR #10): fertility guard (D25) and red-flag/caution rules v1 (D5, D29) run before retrieval. Education answers are real (PR #15): `agent.answer` makes one LLM call (D30) over the retrieved chunks, runs the code checks (cited chunks were retrieved, no diagnosis or fertility-timing language, every number is in a cited snippet), regenerates once, then falls back to "what our sources say" (D6). Model from `OPENAI_MODEL`, gpt-5.1 with low reasoning effort (D8). No runtime judge (D39), general tips (D38) or context card (D14) yet, so summary mode is still the stub and the mode toggle stays. Rules run on chat messages only, not on check-in save or history yet. |
 | app | partial | Today (Cycle Clock, source, coverage, limit), check-in with Undo, Ask, and failure/red-flag previews. The demo user shows synthetic Maya with a calendar phase; the Today card is driven by the phase (D34), and the nights chart shows the last 7 nights. Check-ins last one session (D13). Sync and fallback states are demo previews. The red-flag state also fires for real from the chat input (PR #10). |
 | evals: rag | partial | 57 questions, 33 dev references (q057 is the hero question, D36). `python -m evals.rag.run` gives Hit@5 and capped Recall@5 (dev, 25 scored, 1 chunk per doc, question + context: 0.76 / 0.43 with SQL BM25, 0.80 / 0.42 with the in-memory BM25 (`--retriever memory`); question only, as the app searches today: 0.76 / 0.42 and 0.80 / 0.36; hybrid (`--retriever hybrid`, needs a key): 0.88 / 0.60, question only 0.88 / 0.59; question plus rewrite (`--rewrites`): 0.92 / 0.69). `--idk`: at cutoff 0.41, correct "I don't know" 3/5, false 0/25. Answer metrics wait for generation (see `evals/rag/README.md`) |
 | evals: signals | partial | `python -m evals.signals.run`: held-out balanced accuracy 0.64, 95% CI 0.55–0.73 (luteal vs not, Mira labels), coverage 0.61, median lag 2 days. Ovulation-day error and calibration not yet. See `evals/signals/README.md` |
