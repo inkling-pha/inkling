@@ -9,7 +9,7 @@ import pytest
 
 from contracts import Evidence
 from evals.rag.run import capped_recall, hit
-from rag import corpus, embed, retriever, store
+from rag import corpus, embed, openai_api, retriever, rewrite, store
 from rag.corpus import (
     EXCLUDE,
     MAX_WORDS,
@@ -500,3 +500,82 @@ def test_failed_rebuild_leaves_the_previous_store_searchable(two_docs):
     with pytest.raises(duckdb.ConstraintException):
         store.build(db, corpus_dir)
     assert [c.doc_id for _, c in store.search("late period", 5, 1, db)] == [second]
+
+
+class FakeResponse:
+    def __init__(self, status_code: int, body: dict):
+        self.status_code = status_code
+        self.body = body
+
+    def json(self) -> dict:
+        return self.body
+
+
+def test_rewrite_returns_the_models_search_terms(monkeypatch):
+    sent = {}
+
+    def fake_post(url, headers, json, timeout):
+        sent.update(url=url, json=json, timeout=timeout)
+        reply = {"message": {"content": " late or missed period, irregular cycle \n"}}
+        return FakeResponse(200, {"choices": [reply]})
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(openai_api.requests, "post", fake_post)
+    assert (
+        rewrite.rewrite("late again?", "gpt-4.1-mini") == "late or missed period, irregular cycle"
+    )
+    assert sent["url"].endswith("/chat/completions")
+    assert sent["json"]["model"] == "gpt-4.1-mini"
+    assert sent["json"]["messages"][-1] == {"role": "user", "content": "late again?"}
+    assert sent["timeout"] == rewrite.TIMEOUT
+
+
+def test_api_errors_never_echo_the_response_body(monkeypatch):
+    def fake_post(url, headers, json, timeout):
+        return FakeResponse(401, {"error": {"message": "Incorrect API key provided: sk-abc***"}})
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(openai_api.requests, "post", fake_post)
+    with pytest.raises(openai_api.ApiUnavailable) as err:
+        rewrite.rewrite("late again?")
+    assert str(err.value) == "chat/completions returned HTTP 401"
+
+
+def test_rewrite_is_unavailable_offline():
+    # conftest makes every request fail as if offline.
+    with pytest.raises(openai_api.ApiUnavailable):
+        rewrite.rewrite("late again?")
+
+
+def test_rewrite_model_defaults_to_mini_and_can_be_overridden(monkeypatch):
+    monkeypatch.delenv("OPENAI_REWRITE_MODEL", raising=False)
+    assert rewrite.model() == "gpt-4.1-mini"
+    monkeypatch.setenv("OPENAI_REWRITE_MODEL", "gpt-4.1-nano")
+    assert rewrite.model() == "gpt-4.1-nano"
+
+
+def test_rewrite_drops_fertility_terms_she_did_not_use():
+    text = "pregnancy prevention, contraception, ovulation tracking, fertile window"
+    assert rewrite.drop_added_fertility_terms("when is sex safe?", text) == (
+        "pregnancy prevention, contraception"
+    )
+    # Her own word stays: the input rule (D25) handles fertility questions, not the rewrite.
+    assert rewrite.drop_added_fertility_terms("what is ovulation?", "ovulation, cycle") == (
+        "ovulation, cycle"
+    )
+
+
+def test_retrieve_searches_with_her_question_plus_the_rewrite(two_docs, monkeypatch):
+    db, _, _, second, _ = two_docs
+    monkeypatch.setattr(store, "DB_PATH", db)
+    monkeypatch.setattr(rewrite, "rewrite", lambda question: "late period")
+    # "tardy menses" shares no word with the corpus; the rewrite's terms do.
+    assert [e.doc_id for e in retriever.retrieve("tardy menses")] == [second]
+
+
+def test_retrieve_searches_with_her_question_when_the_rewrite_fails(two_docs, monkeypatch, caplog):
+    db, _, first, _, _ = two_docs
+    monkeypatch.setattr(store, "DB_PATH", db)
+    # conftest makes the rewrite call fail as if offline.
+    assert [e.doc_id for e in retriever.retrieve("heavy bleeding")] == [first]
+    assert "Query rewrite unavailable" in caplog.text

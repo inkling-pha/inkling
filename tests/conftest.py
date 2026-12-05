@@ -1,16 +1,17 @@
 import pytest
+import requests
 
-from rag import embed, retriever
+from rag import openai_api, retriever
 
 
 @pytest.fixture(autouse=True)
-def no_embedding_api(monkeypatch):
-    """Tests never call the OpenAI API: embeddings are unavailable unless a test fakes them."""
+def no_openai_api(monkeypatch):
+    """Tests never reach the network through requests.post (OpenAI calls fail as if offline)."""
 
-    def unavailable(texts, timeout=10):
-        raise embed.EmbeddingUnavailable("tests never call the embedding API")
+    def offline(*args, **kwargs):
+        raise requests.ConnectionError("tests never call the OpenAI API")
 
-    monkeypatch.setattr(embed, "embed_texts", unavailable)
+    monkeypatch.setattr(openai_api.requests, "post", offline)
     retriever.embed_query.cache_clear()
     yield
     retriever.embed_query.cache_clear()

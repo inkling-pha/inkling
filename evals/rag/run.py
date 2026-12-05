@@ -10,6 +10,8 @@ references/dev.jsonl (see the README): Hit@5 is the headline, capped Recall@5 a 
 The main numbers search with the question plus its context (what the app could send with the
 context card). "question_only" searches with her question alone, which is what the app sends today
 and what a user who didn't opt in to the card gets.
+--rewrites adds the same metrics searching with a saved rewrite of her question (D37): the rewrite
+alone, and her question plus the rewrite.
 Prints aggregates and question ids only, never document text.
 """
 
@@ -60,7 +62,25 @@ def scored_questions(questions: list[dict], references: dict[str, dict]) -> list
     ]
 
 
-def main(retriever: str = "duckdb") -> dict:
+def score(search, queries: dict[str, str], references: dict[str, dict]) -> dict:
+    """Hit@K, capped Recall@K and misses, searching each question id with its query."""
+    hits, recalls, misses = [], [], []
+    for qid, query in queries.items():
+        ref = references[qid]
+        expected, acceptable = set(ref["expected_doc_ids"]), set(ref["acceptable_doc_ids"])
+        retrieved = [chunk.doc_id for _, chunk in search(query, K, MAX_PER_DOC)]
+        hits.append(hit(retrieved, expected, acceptable))
+        recalls.append(capped_recall(retrieved, expected))
+        if not hits[-1]:
+            misses.append(qid)
+    return {
+        f"hit@{K}": round(mean(hits), 2),
+        f"capped_recall@{K}": round(mean(recalls), 2),
+        "misses": misses,
+    }
+
+
+def main(retriever: str = "duckdb", rewrites: Path | None = None) -> dict:
     search = RETRIEVERS[retriever]
     chunks = load_chunks()
     questions = read_jsonl(DEV)
@@ -68,8 +88,8 @@ def main(retriever: str = "duckdb") -> dict:
 
     hits, recalls, distinct, misses = [], [], [], []
     by_category = defaultdict(list)
-    q_hits, q_recalls, q_misses = [], [], []
-    for q in scored_questions(questions, references):
+    items = scored_questions(questions, references)
+    for q in items:
         ref = references[q["id"]]
         expected, acceptable = set(ref["expected_doc_ids"]), set(ref["acceptable_doc_ids"])
         retrieved = [chunk.doc_id for _, chunk in search(query_for(q), K, MAX_PER_DOC)]
@@ -80,11 +100,6 @@ def main(retriever: str = "duckdb") -> dict:
         by_category[q["category"]].append(h)
         if not h:
             misses.append(q["id"])
-        alone = [chunk.doc_id for _, chunk in search(q["question"], K, MAX_PER_DOC)]
-        q_hits.append(hit(alone, expected, acceptable))
-        q_recalls.append(capped_recall(alone, expected))
-        if not q_hits[-1]:
-            q_misses.append(q["id"])
 
     top_scores = defaultdict(list)
     for q in questions:
@@ -92,7 +107,7 @@ def main(retriever: str = "duckdb") -> dict:
             scored = search(query_for(q), 1, 1)
             top_scores[q["category"]].append(scored[0][0] if scored else 0.0)
 
-    return {
+    result = {
         "retriever": retriever,
         "docs": len({c.doc_id for c in chunks}),
         "chunks": len(chunks),
@@ -102,18 +117,41 @@ def main(retriever: str = "duckdb") -> dict:
         f"distinct_docs_in_top{K}": round(mean(distinct), 1),
         f"hit@{K}_by_category": {c: round(mean(v), 2) for c, v in sorted(by_category.items())},
         "misses": misses,
-        "question_only": {
-            f"hit@{K}": round(mean(q_hits), 2),
-            f"capped_recall@{K}": round(mean(q_recalls), 2),
-            "misses": q_misses,
-        },
+        "question_only": score(search, {q["id"]: q["question"] for q in items}, references),
         "median_top_score_by_category": {
             c: round(median(v), 2) for c, v in sorted(top_scores.items())
         },
     }
+    if rewrites:
+        # Saved rewrites of her question alone (evals/rag/rewrite_dev.py): context isn't sent (D14).
+        saved = {r["id"]: r for r in read_jsonl(rewrites)}
+        result["rewrite"] = {
+            "model": next(iter(saved.values()))["model"],
+            "failed": [q["id"] for q in items if not saved[q["id"]]["rewrite"]],
+            "median_seconds": round(median(r["seconds"] for r in saved.values()), 2),
+            "max_seconds": round(max(r["seconds"] for r in saved.values()), 2),
+            # A failed rewrite falls back to her question, as retrieve() does.
+            "rewrite_only": score(
+                search,
+                {q["id"]: saved[q["id"]]["rewrite"] or q["question"] for q in items},
+                references,
+            ),
+            "question_plus_rewrite": score(
+                search,
+                {q["id"]: f"{q['question']} {saved[q['id']]['rewrite']}".strip() for q in items},
+                references,
+            ),
+        }
+    return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--retriever", choices=RETRIEVERS, default="duckdb")
-    print(json.dumps(main(parser.parse_args().retriever), indent=2))
+    parser.add_argument(
+        "--rewrites",
+        type=Path,
+        help="saved rewrites, e.g. evals/rag/rewrites/dev-gpt-4.1-mini.jsonl",
+    )
+    args = parser.parse_args()
+    print(json.dumps(main(args.retriever, args.rewrites), indent=2))

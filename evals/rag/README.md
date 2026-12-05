@@ -100,7 +100,10 @@ diagnosis language and fertility timing.
 Limitations: the dev set has 25 retrieval-scored items, so one item moves Hit@5 by about 4
 points. The eval's query is the question plus its `context`; in the app, `retrieve()` gets her
 question only for now, so app retrieval can be worse than these numbers (the hero question, q057,
-is one example). `run.py` prints both: the main numbers use the context, `question_only` doesn't. Dev references were drafted with the corpus open and reviewed by one person, so key points
+is one example). `run.py` prints both: the main numbers use the context, `question_only` doesn't.
+`--rewrites` adds the query-rewrite numbers (D37) from rewrites saved by
+`python -m evals.rag.rewrite_dev --model <model>` into `rewrites/` (committed, so the eval reruns
+without the API; the rewrites are of dev questions only). Dev references were drafted with the corpus open and reviewed by one person, so key points
 follow corpus wording; test references should be written or reviewed by someone else.
 
 Open: judge model (D8), RAGAS library vs. our own implementation (framework rule), and whether

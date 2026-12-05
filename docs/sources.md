@@ -72,6 +72,13 @@ never health claims.
   q036), and loses none; it beats vectors alone on q035 and q036. So both lists stay.
 - All retrievers miss q001 ("what each cycles are"), q014 ("kinda grey") and q045 ("exam is coming
   up"): vague, everyday wording, which the query rewrite (D37) is meant to fix.
+- Query rewrite (`gpt-4.1-mini`, her question only): searching with her question plus the rewrite
+  hits q001 and q045 but loses q035 ("worth the trip to the doctor?", rewritten toward menstrual
+  pain). Dev Hit@5 0.88 → 0.92, capped Recall@5 0.59 → 0.69. q014 ("kinda grey") still misses:
+  the rewrite reads it as period color, while the references expect vaginitis and BV pages.
+- The prompt alone didn't stop fertility terms: for "my fertile days" it added "ovulation
+  tracking". A code check now drops rewrite terms naming ovulation or fertility unless she used
+  the word. (Such questions are declined by the input rule before retrieval anyway, D25.)
 - RRF scores come from ranks only, so the top score is about 0.03 for every question, out-of-scope
   ones included. The "I don't know" cutoff can't use it; it needs the cosine or BM25 score.
 - If the store can't be used (duckdb not installed, no store built, a DuckDB error), retrieval
