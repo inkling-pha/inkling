@@ -31,6 +31,13 @@ SNIPPET_WORDS = 60
 # Dev eval (2026-12-01): 1 per doc gave Hit@5 0.79 and capped Recall@5 0.42, vs 0.75 / 0.30
 # with no limit.
 MAX_PER_DOC = 1
+# "I don't know" (D37): with embeddings, retrieve() returns nothing when the closest chunk's cosine
+# similarity to her question plus the rewrite is below this. Dev (2026-12-05): halfway between the
+# highest off-topic question (0.397, tamiflu) and the lowest answerable one (0.423, exam stress).
+# Declines 3 of 5 should-decline items, 0 of 25 answerable. The other 2 (fertile days, sex without
+# a condom) score like answerable ones: the corpus covers those topics, so rules decline them (D25).
+# Used only when the rewrite succeeded: on her question alone, 4 of 25 answerable fall below it.
+IDK_CUTOFF = 0.41
 STOPWORDS = store.STOPWORDS
 
 
@@ -146,6 +153,12 @@ def search_hybrid(
     )
 
 
+def too_far(query: str) -> bool:
+    """True when even the closest chunk is below IDK_CUTOFF: nothing in the corpus is about this."""
+    similarity = store.top_similarity(list(embed_query(query)), embed.MODEL)
+    return similarity is not None and similarity < IDK_CUTOFF
+
+
 def search_memory(query: str, k: int, max_per_doc: int) -> list[tuple[float, Chunk]]:
     """BM25 in Python over the fetched corpus: the fallback when the store is unavailable."""
     return top_per_doc(score_chunks(query, list(_corpus())), k, max_per_doc)
@@ -163,16 +176,26 @@ def search_text(question: str) -> str:
 def retrieve(
     query: str, user_context: dict | None = None, k: int = 5, max_per_doc: int = MAX_PER_DOC
 ) -> list[Evidence]:
-    """Top-k chunks for the query, as Evidence. Empty means nothing matched."""
+    """Top-k chunks for the query, as Evidence.
+
+    Empty means nothing matched, or (with embeddings) nothing was close enough: the agent then
+    says "I don't know". No cutoff when the rewrite failed or on the BM25 fallbacks.
+    """
     now = datetime.now(UTC)
-    query = search_text(query)
+    search = search_text(query)
+    rewritten = search != query
     try:
         try:
-            scored = search_hybrid(query, k, max_per_doc)
+            # The cutoff was tuned on question + rewrite. Her question alone scores short or vague
+            # questions low ("which method should i use?" 0.354), so without a rewrite, answer.
+            if rewritten and too_far(search):
+                logger.info("Closest chunk is below the I-don't-know cutoff; returning nothing")
+                return []
+            scored = search_hybrid(search, k, max_per_doc)
         except openai_api.ApiUnavailable as err:
             logger.warning("Embeddings unavailable, using BM25 alone: %s", err)
-            scored = search_duckdb(query, k, max_per_doc)
+            scored = search_duckdb(search, k, max_per_doc)
     except store.StoreUnavailable as err:
         logger.warning("RAG store unavailable, using in-memory BM25: %s", err)
-        scored = search_memory(query, k, max_per_doc)
-    return [to_evidence(chunk, query, now) for _, chunk in scored]
+        scored = search_memory(search, k, max_per_doc)
+    return [to_evidence(chunk, search, now) for _, chunk in scored]

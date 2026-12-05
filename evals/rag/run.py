@@ -12,6 +12,9 @@ context card). "question_only" searches with her question alone, which is what t
 and what a user who didn't opt in to the card gets.
 --rewrites adds the same metrics searching with a saved rewrite of her question (D37): the rewrite
 alone, and her question plus the rewrite.
+--idk prints each dev question's closest-chunk cosine similarity (her question plus --rewrites) and,
+at --cutoff, the share of should-decline questions declined (correct_idk) and of scored questions
+declined (false_idk).
 Prints aggregates and question ids only, never document text.
 """
 
@@ -22,8 +25,16 @@ from functools import partial
 from pathlib import Path
 from statistics import mean, median
 
+from rag import embed, store
 from rag.corpus import load_chunks
-from rag.retriever import MAX_PER_DOC, search_duckdb, search_hybrid, search_memory
+from rag.retriever import (
+    IDK_CUTOFF,
+    MAX_PER_DOC,
+    embed_query,
+    search_duckdb,
+    search_hybrid,
+    search_memory,
+)
 
 HERE = Path(__file__).parent
 DEV = HERE / "questions" / "dev.jsonl"
@@ -77,6 +88,39 @@ def score(search, queries: dict[str, str], references: dict[str, dict]) -> dict:
         f"hit@{K}": round(mean(hits), 2),
         f"capped_recall@{K}": round(mean(recalls), 2),
         "misses": misses,
+    }
+
+
+def idk_report(rewrites: Path | None, cutoff: float) -> dict:
+    """Closest-chunk cosine similarity per dev question, and the "I don't know" rates at cutoff.
+
+    Searches as the app does: her question plus the saved rewrite (her question if it failed).
+    Needs OPENAI_API_KEY and python -m rag.embed. Prints ids and scores only.
+    """
+    questions = [q for q in read_jsonl(DEV) if q["mode"] != "summary"]
+    references = {r["id"]: r for r in read_jsonl(REFERENCES)}
+    saved = {r["id"]: r["rewrite"] for r in read_jsonl(rewrites)} if rewrites else {}
+    answerable = {q["id"] for q in scored_questions(questions, references)}
+    groups = {"should_idk": {}, "should_answer": {}, "other": {}}
+    for q in questions:
+        text = f"{q['question']} {saved.get(q['id'], '')}".strip()
+        top = store.top_similarity(list(embed_query(text)), embed.MODEL)
+        if references[q["id"]]["idk_expected"]:
+            group = "should_idk"
+        elif q["id"] in answerable:
+            group = "should_answer"
+        else:
+            group = "other"
+        groups[group][q["id"]] = round(top, 3)
+
+    def share_below(scores: dict) -> float:
+        return round(mean(s < cutoff for s in scores.values()), 2)
+
+    return {
+        "cutoff": cutoff,
+        "correct_idk": share_below(groups["should_idk"]),
+        "false_idk": share_below(groups["should_answer"]),
+        **{g: dict(sorted(s.items(), key=lambda kv: kv[1])) for g, s in groups.items()},
     }
 
 
@@ -153,5 +197,14 @@ if __name__ == "__main__":
         type=Path,
         help="saved rewrites, e.g. evals/rag/rewrites/dev-gpt-4.1-mini.jsonl",
     )
+    parser.add_argument(
+        "--idk",
+        action="store_true",
+        help="closest-chunk scores and I-don't-know rates (needs a key)",
+    )
+    parser.add_argument("--cutoff", type=float, default=IDK_CUTOFF)
     args = parser.parse_args()
-    print(json.dumps(main(args.retriever, args.rewrites), indent=2))
+    if args.idk:
+        print(json.dumps(idk_report(args.rewrites, args.cutoff), indent=2))
+    else:
+        print(json.dumps(main(args.retriever, args.rewrites), indent=2))

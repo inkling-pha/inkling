@@ -579,3 +579,48 @@ def test_retrieve_searches_with_her_question_when_the_rewrite_fails(two_docs, mo
     # conftest makes the rewrite call fail as if offline.
     assert [e.doc_id for e in retriever.retrieve("heavy bleeding")] == [first]
     assert "Query rewrite unavailable" in caplog.text
+
+
+def test_top_similarity_is_the_closest_chunk_or_none_without_vectors(two_docs):
+    db, _, _, _, _ = two_docs
+    vector = fake_embed(["a late period can have many causes"])[0]
+    assert store.top_similarity(vector, "fake", db) is None
+    store.embed_missing(fake_embed, "fake", db)
+    assert store.top_similarity(vector, "fake", db) == pytest.approx(1.0)
+    unrelated = fake_embed(["mole on my arm"])[0]
+    assert store.top_similarity(unrelated, "fake", db) < 0.5
+
+
+@pytest.fixture
+def hybrid_store(two_docs, monkeypatch):
+    """two_docs with fake vectors; embeddings work, the rewrite doesn't."""
+    db, _, first, second, _ = two_docs
+    store.embed_missing(fake_embed, embed.MODEL, db)
+    monkeypatch.setattr(store, "DB_PATH", db)
+    monkeypatch.setattr(embed, "embed_texts", lambda texts, timeout=10: fake_embed(texts))
+    return first, second
+
+
+def test_retrieve_returns_nothing_when_the_closest_chunk_is_below_the_cutoff(
+    hybrid_store, monkeypatch
+):
+    _, second = hybrid_store
+    monkeypatch.setattr(retriever, "IDK_CUTOFF", 0.5)
+    monkeypatch.setattr(rewrite, "rewrite", lambda question: "skin")
+    assert retriever.retrieve("mole on my arm") == []
+    assert [e.doc_id for e in retriever.retrieve("a late period")][:1] == [second]
+
+
+def test_no_cutoff_when_the_rewrite_fails(hybrid_store, monkeypatch):
+    # The cutoff was tuned on question + rewrite; vague questions alone score too low.
+    monkeypatch.setattr(retriever, "IDK_CUTOFF", 0.5)
+    # conftest makes the rewrite call fail as if offline.
+    assert retriever.retrieve("mole on my arm") != []
+
+
+def test_bm25_fallback_has_no_cutoff(two_docs, monkeypatch):
+    db, _, first, _, _ = two_docs
+    monkeypatch.setattr(store, "DB_PATH", db)
+    monkeypatch.setattr(retriever, "IDK_CUTOFF", 0.99)
+    # conftest makes embeddings unavailable, so retrieval is BM25 alone.
+    assert [e.doc_id for e in retriever.retrieve("heavy bleeding")] == [first]

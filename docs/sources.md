@@ -76,6 +76,14 @@ never health claims.
   hits q001 and q045 but loses q035 ("worth the trip to the doctor?", rewritten toward menstrual
   pain). Dev Hit@5 0.88 → 0.92, capped Recall@5 0.59 → 0.69. q014 ("kinda grey") still misses:
   the rewrite reads it as period color, while the references expect vaginitis and BV pages.
+- "I don't know" cutoff: the closest chunk's cosine similarity to her question plus the rewrite.
+  Dev: tamiflu 0.397, knee 0.328, mole 0.323 vs answerable questions 0.423 (exam stress) to 0.724,
+  so the cutoff is 0.41. "My fertile days" (0.603) and "sex without a condom" (0.635) score like
+  answerable questions, because the corpus covers fertility awareness and condoms: no similarity
+  cutoff can decline them without declining half the good questions. Rules have to (D25).
+  On her question alone (rewrite failed), the groups overlap: "which method should i use?" and
+  "will it make me fat or break out?" score 0.354, barely above the knee question's 0.350, and 4
+  of 25 answerable fall under 0.41. So the cutoff applies only when the rewrite succeeded.
 - The prompt alone didn't stop fertility terms: for "my fertile days" it added "ovulation
   tracking". A code check now drops rewrite terms naming ovulation or fertility unless she used
   the word. (Such questions are declined by the input rule before retrieval anyway, D25.)

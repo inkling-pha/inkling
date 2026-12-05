@@ -124,6 +124,14 @@ ORDER BY r.rrf DESC, r.chunk_id
 LIMIT $k
 """
 
+# How close the best chunk is to the question, for the "I don't know" cutoff. RRF scores come
+# from ranks only (about 0.03 for every question), so they can't say "nothing here is relevant".
+TOP_SIMILARITY = """
+SELECT max(array_cosine_similarity(embedding, $vector::FLOAT[1536])) AS top
+FROM embeddings
+WHERE embed_model = $model
+"""
+
 
 class StoreUnavailable(Exception):
     """The store can't be searched: duckdb not installed, no store built, or a DuckDB error."""
@@ -248,11 +256,6 @@ def search(
     Without a vector: BM25, scored by BM25. With the question's vector: hybrid, scored by RRF.
     Raises StoreUnavailable when the store can't be searched, so the caller can fall back.
     """
-    path = db_path or DB_PATH
-    if duckdb is None:
-        raise StoreUnavailable(INSTALL_HINT)
-    if not path.exists():
-        raise StoreUnavailable(f"No RAG store at {path}. Run: python -m rag.store")
     params = {"query": query, "k1": K1, "b": B, "max_per_doc": max_per_doc, "k": k}
     sql = SEARCH
     if vector is not None:
@@ -263,16 +266,32 @@ def search(
             "use_bm25": int(use_bm25),
             "use_vectors": int(use_vectors),
         }
+    rows = query_rows(sql, params, db_path)
+    # Columns map to Chunk fields by name, so reordering the SELECT can't swap title and url.
+    return [(row.pop("score"), Chunk(**row)) for row in rows]
+
+
+def top_similarity(vector: list[float], model: str, db_path: Path | None = None) -> float | None:
+    """Cosine similarity of the closest chunk to the question's vector; None with no vectors."""
+    rows = query_rows(TOP_SIMILARITY, {"vector": vector, "model": model}, db_path)
+    return rows[0]["top"]
+
+
+def query_rows(sql: str, params: dict, db_path: Path | None = None) -> list[dict]:
+    """Run a read-only query; rows as dicts. Raises StoreUnavailable if the store can't be used."""
+    path = db_path or DB_PATH
+    if duckdb is None:
+        raise StoreUnavailable(INSTALL_HINT)
+    if not path.exists():
+        raise StoreUnavailable(f"No RAG store at {path}. Run: python -m rag.store")
     try:
         with duckdb.connect(str(path), read_only=True) as con:
             con.execute("LOAD fts")
             cursor = con.execute(sql, params)
             names = [column[0] for column in cursor.description]
-            rows = [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+            return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
     except duckdb.Error as err:
         raise StoreUnavailable(str(err)) from err
-    # Columns map to Chunk fields by name, so reordering the SELECT can't swap title and url.
-    return [(row.pop("score"), Chunk(**row)) for row in rows]
 
 
 if __name__ == "__main__":
