@@ -52,7 +52,7 @@ Status: **To do** · **In review** (PR open) · **Maybe** (only if time, D16) ·
 ### Contracts
 | Task | Status | PR |
 |---|---|---|
-| `response_type`, `decline_reason`, `mode`, `CycleHistory`, `general_tips` (D33, D38, D42). `save_checkin` and `sync` already exist (#8, #9) | In review | |
+| `response_type`, `decline_reason`, `mode`, `CycleHistory`, `general_tips` (D33, D38, D42). `save_checkin` and `sync` already exist (#8, #9) | In review | #21 |
 | `next_period_window`, drop `ovulation_est_date`, past-only `ovulation_window` (D34) | Maybe | |
 
 ### App
