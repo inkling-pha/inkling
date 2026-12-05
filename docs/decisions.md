@@ -125,7 +125,7 @@ D18), D22 and D23 (merged into D19).
 - **Model:** `gpt-5.1` with `reasoning_effort` low (`OPENAI_MODEL=gpt-5.1`,
   `OPENAI_REASONING_EFFORT=low` in `.env`). Grace tried gpt-4.1 and gpt-5.1 live on PR #15. 4.1 is
   noticeably faster, but 5.1 should reason better once the context card (D14) is in. Low effort
-  keeps it closer to 4.1's speed, which matters with the 20 s timeout plus one regeneration (D31).
+  keeps it closer to 4.1's speed, which matters with the 20 s timeout plus one regeneration (D39).
 - **Fallback:** if 5.1 is still too slow at the mock demo, switch to `gpt-4.1` in `.env` and leave
   `OPENAI_REASONING_EFFORT` empty (4.1 rejects it). No code change needed. Live test on PR #15
   (2026-12-03): 4.1 felt faster but declined more, including the hero question (D36) and a

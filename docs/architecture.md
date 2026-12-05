@@ -215,7 +215,7 @@ New Trends tab: her data lined up by cycle day. Fitbit can't do this, because it
 | Today | Cycle Clock · summary card · "last N nights" | Same + "See trends" · Dial uses her average cycle length (replaces `DEFAULT_DIAL_DAYS`) · No period logged → "Phase unclear · Log your last period" |
 | Check-in | Lost when the session ends | Saved · Log a past date or last period start · Red-flag question only when needed · Rules run on save → banner |
 | Trends (new) | none | Default: this cycle vs previous ones, by cycle day, with check-in markers · By-date view with phase bands (default for new users) · Same data function as the agent (`CycleHistory`), so chart and chat agree |
-| Ask (chatbot) | "General / My own data" toggle · stub answers | Toggle removed → one-time data opt-in · Answer: text + "From your data" chips + "From trusted sources" chips + uncertainty note · Decline card with a next step · Red flag: escalation card + session banner · Fallback labeled "what our sources say" |
+| Ask (chatbot) | "General / My own data" toggle · LLM-written answers with source chips, "what our sources say" fallback (PR #15) | Toggle removed → one-time data opt-in · Answer: text + "From your data" chips + "From trusted sources" chips + uncertainty note · Decline card with a next step · Red flag: escalation card + session banner · Fallback labeled "what our sources say" |
 | Header | Fixed SYNTHETIC DATA badge | Badge follows each view's `source`: real, synthetic or mixed |
 
 **Declines say why, and what would help**

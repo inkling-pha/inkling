@@ -20,7 +20,7 @@ Status: **To do** · **In review** (PR open) · **Maybe** (only if time, D16) ·
 ### Agent
 | Task | Status | PR |
 |---|---|---|
-| LLM-written education answers: code checks, regenerate once, fallback (D30, D31, D8) | In review | #15 |
+| LLM-written education answers: code checks, regenerate once, fallback (D30, D31, D8) | Done | #15 |
 | Fertility guard: a broad pattern for questions and answers ("fertile day", "trying to get pregnant"), the narrow one for snippets so reviewed passages aren't dropped (D25) | To do | |
 | Context card + "Use my data in answers" opt-in (D14). Needs `CycleHistory` | To do | |
 | Labeled general tips, "not from our sources" (D38) | To do | |
@@ -32,19 +32,19 @@ Status: **To do** · **In review** (PR open) · **Maybe** (only if time, D16) ·
 ### RAG
 | Task | Status | PR |
 |---|---|---|
-| 1 chunk per doc in retrieval; keep the reviewed copy when an `EXCLUDE` span is missing | In review | #16 |
+| 1 chunk per doc in retrieval; keep the reviewed copy when an `EXCLUDE` span is missing (from closed #16) | In review | #19 |
 | Hero question retrieval: add it to the dev set (q057, D36). Hit with every retriever; dev now 25 scored items | In review | #19 |
 | Corpus, chunks and embeddings in DuckDB with a schema; retrieval as SQL (D40). SQL BM25 with our stopword list: dev Hit@5 / capped Recall@5 0.76 / 0.42 (in-memory BM25 0.80 / 0.36) | In review | #19 |
 | Hybrid retrieval (BM25 + embeddings) + query rewrite, BM25 as the fallback (D37). Dev, her question alone: hybrid 0.88 / 0.59, plus the rewrite 0.92 / 0.69 | In review | #19 |
 | Confirm the query rewrite model: `gpt-4.1-mini` (D41, proposed). OpenAI marks it deprecated; a replacement needs a dev run | TBD | |
 | "I don't know" retrieval-score cutoff, tuned on the dev IDK items: closest-chunk cosine 0.41. Dev: declines 3 of 5 off-topic questions, 0 of 25 answerable (margin 0.013). The other 2 need the fertility guard's broad question pattern. Used only when the rewrite succeeded: on her question alone, 4 of 25 answerable fall below it | In review | #19 |
-| Write the 24 test references (a second person reviews), then freeze the test split | To do | |
+| Write the 24 test references (a second person reviews), then freeze the test split | In review | #20 |
 | Answer metrics: groundedness, key-point coverage, IDK accuracy, rule pass rate (`evals/rag/README.md`). After #15 | To do | |
 
 ### Signals
 | Task | Status | PR |
 |---|---|---|
-| ML phase models vs the rules: logistic, random forest, three-over-six (D15). None beat the rules, so writeup only | In review | #17 |
+| ML phase models vs the rules: logistic, random forest, three-over-six (D15). None beat the rules, so writeup only | Done | #17 |
 | `CycleHistory`: feeds the context card, Trends and history red flags (D14, D32) | To do | |
 | Soft "past your usual" flag, so the app and agent can say Maya is late (D36) | Maybe | |
 | Next-period window on the Today card (D34) | Maybe | |
