@@ -211,7 +211,7 @@ Build a thin end-to-end slice first, then make each layer real. A polished UI ov
 - [x] Full corpus indexed
 - [x] Limit retrieval to 1 chunk per doc (`MAX_PER_DOC`): dev Hit@5 0.75 → 0.79, capped Recall@5 0.30 → 0.42
 - [ ] Corpus, chunks and embeddings in DuckDB with a schema; retrieval as SQL (D40): in review. Dev Hit@5 0.75, capped Recall@5 0.42 (in-memory BM25: 0.79 / 0.42)
-- [ ] Hero question in the dev set (q057, D36): in review. Both retrievers hit it with her context; on the question alone, the in-memory BM25 still ranks the CDC late-pill pages first. Dev with 25 items, question + context: SQL 0.76 / 0.43, in-memory 0.80 / 0.42. Question only (what the app sends today): SQL 0.64 / 0.32, in-memory 0.80 / 0.36
+- [ ] Hero question in the dev set (q057, D36): in review. Both retrievers hit it with her context; on the question alone, the in-memory BM25 still ranks the CDC late-pill pages first. Dev with 25 items, question + context: SQL 0.76 / 0.43, in-memory 0.80 / 0.42. Question only (what the app sends today): SQL 0.64 / 0.32, in-memory 0.80 / 0.36. With our stopword list in the store instead of DuckDB's: SQL 0.76 / 0.43 and question only 0.76 / 0.42
 - [ ] Citation-grounded answers
 - [ ] Evidence chip UI
 - [ ] Birth control content + missed-log follow-up

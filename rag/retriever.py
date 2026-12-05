@@ -2,8 +2,8 @@
 
 retrieve() runs BM25 as SQL over the DuckDB store (rag.store, D40). If the store can't be used
 (duckdb not installed, no store built, a DuckDB error), it falls back to BM25 computed in memory
-here (D6) and logs a warning. The two tokenize differently (DuckDB: Porter stemmer, its own
-stopword list), so the fallback can rank different documents for the same question.
+here (D6) and logs a warning. Both skip the same stopwords, but DuckDB stems with Porter and
+drops digits, so the fallback can rank different documents for the same question.
 
 A positive score only means a shared word, not relevance. Scope decisions (D27) can't rest on it.
 """
@@ -27,11 +27,7 @@ SNIPPET_WORDS = 60
 # Dev eval (2026-12-01): 1 per doc gave Hit@5 0.79 and capped Recall@5 0.42, vs 0.75 / 0.30
 # with no limit.
 MAX_PER_DOC = 1
-STOPWORDS = frozenset(
-    "a about am an and are as at be been but by can could do does for from had has have how i if "
-    "in is it its me my of on or so that the their them they this to was what when where which "
-    "who why will with would you your".split()
-)
+STOPWORDS = store.STOPWORDS
 
 
 ABBREVIATIONS = {"bc": ["birth", "control"]}

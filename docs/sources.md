@@ -57,12 +57,15 @@ never health claims.
   loads offline.
 - Re-run `python -m rag.store` after every fetch or manifest change. Nothing checks that the store
   matches the cache, so a stale store keeps answering from the old copy.
-- DuckDB's full-text search tokenizes differently from the in-memory BM25: it uses the Porter
-  stemmer, an English stopword list of about 570 words (it drops "last", "first", "again", "new",
-  "usually") and drops digits. On dev, our stopword list or no stemming did no better (Hit@5 0.71–0.75).
-- SQL BM25 scores dev Hit@5 0.75 vs 0.79 for the in-memory BM25 (capped Recall@5 0.42 for both;
-  24 items, before the hero question was added; one question of 24, and each misses different ones). We switched anyway: recall is the same,
-  and hybrid retrieval (D37) is built on the SQL store. The hybrid numbers are what decide.
+- DuckDB's full-text search uses the Porter stemmer and drops digits. Its default English
+  stopword list (about 570 words) drops "late", "again", "usually", "last", "first" and "new", which
+  everyday questions depend on, so the store uses the in-memory retriever's short list instead
+  (`STOPWORDS` in `rag/store.py`). Dev, 25 items, question + context / question only (Hit@5):
+  DuckDB's list 0.76 / 0.64, ours 0.76 / 0.76; without stemming 0.72 / 0.72–0.76.
+- SQL BM25 now scores dev Hit@5 0.76 / capped Recall@5 0.43 with context, 0.76 / 0.42 on the
+  question alone; the in-memory BM25 scores 0.80 / 0.42 and 0.80 / 0.36. Each misses different
+  questions (SQL misses q010, the other late-period question). We switched anyway: recall is the
+  same or better, and hybrid retrieval (D37) is built on the SQL store. The hybrid numbers decide.
 - If the store can't be used (duckdb not installed, no store built, a DuckDB error), retrieval
   falls back to the in-memory BM25 and logs a warning. Because the tokenizers differ, the fallback
   can rank different documents for the same question.

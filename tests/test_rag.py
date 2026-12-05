@@ -376,6 +376,13 @@ def test_store_search_ranks_the_match_first_with_one_chunk_per_doc(two_docs):
     assert store.search("best pizza nearby", k=5, max_per_doc=1, db_path=db) == []
 
 
+def test_store_uses_our_stopwords_so_late_still_matches(two_docs):
+    # DuckDB's English list drops "late"; ours keeps it and skips "can" and "have".
+    db, _, _, second, _ = two_docs
+    assert [c.doc_id for _, c in store.search("late", 5, 1, db)] == [second]
+    assert store.search("can have", 5, 1, db) == []
+
+
 def test_store_rebuild_reindexes_changed_text(two_docs):
     db, corpus_dir, _, second, _ = two_docs
     write_corpus(corpus_dir, {second: "tampons and toxic shock syndrome"})

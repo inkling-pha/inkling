@@ -24,6 +24,13 @@ INSTALL_HINT = "duckdb is not installed. Run: pip install -r requirements.txt"
 # BM25 parameters, the same as the in-memory retriever's (DuckDB's default k is 1.2).
 K1 = 1.5
 B = 0.75
+# Words BM25 skips, shared with the in-memory retriever. DuckDB's own English list (~570 words)
+# also drops "late", "again", "usually": dev question-only Hit@5 0.64 with it, 0.76 with this one.
+STOPWORDS = frozenset(
+    "a about am an and are as at be been but by can could do does for from had has have how i if "
+    "in is it its me my of on or so that the their them they this to was what when where which "
+    "who why will with would you your".split()
+)
 
 # Child tables reference their parent, so rows are deleted child first (DuckDB has no CASCADE).
 SCHEMA = """
@@ -135,10 +142,12 @@ def build(db_path: Path = DB_PATH, corpus_dir: Path = CORPUS_DIR) -> dict[str, i
                 WHERE o.text_hash = md5(c.text)
                 """
             )
+            con.execute("CREATE OR REPLACE TABLE stopwords (sw VARCHAR PRIMARY KEY)")
+            con.executemany("INSERT INTO stopwords VALUES (?)", [[w] for w in sorted(STOPWORDS)])
             # The full-text index doesn't follow table changes: rebuild it after every load.
             con.execute(
                 "PRAGMA create_fts_index('chunks', 'chunk_id', 'text', "
-                "stemmer = 'porter', stopwords = 'english', overwrite = 1)"
+                "stemmer = 'porter', stopwords = 'stopwords', overwrite = 1)"
             )
             con.execute("COMMIT")
         except Exception:
