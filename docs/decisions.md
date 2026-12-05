@@ -593,6 +593,8 @@ D18), D22 and D23 (merged into D19).
     - No daily series: Trends lines `DailyRecord`s up by cycle day from these starts, so the chart
       and the agent share the same boundaries (D32).
   - Built on the same period rules as `estimate_phase` (`signals/cycle.py`).
+  - Known limit, accepted for the demo: a period she doesn't log merges two cycles into one long
+    one (e.g. 58 days). The median of her last 6 softens it; `estimate_phase` has the same limit.
   - Not in this PR: `save_checkin` and `sync` already exist in signals (PRs #8, #9). D34's fields are
     a "maybe" (D16). `CheckIn` red-flag fields come with check-in red flags (D33).
 - **Wiring today:** the router sets `escalate` on a red flag, `decline` + `fertility_timing` on the
