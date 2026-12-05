@@ -160,7 +160,8 @@ class AgentResponse(Contract):
     safety: Safety
     escalation: Escalation | None = None
     fallback_used: bool = False  # true when a cached/canned path answered instead of the live one
-    # "General tip, not from our sources" (D38): 1-2 short options, only on a plain answer.
+    # "General tip, not from our sources" (D38): 1-2 short options, only on a plain answer,
+    # never on a fallback (the LLM answer it came with was dropped).
     general_tips: list[str] = Field([], max_length=2)
 
     @model_validator(mode="after")
@@ -171,6 +172,8 @@ class AgentResponse(Contract):
             raise ValueError("response_type='escalate' exactly when safety='red_flag'")
         if (self.response_type == "decline") != (self.decline_reason is not None):
             raise ValueError("decline_reason is set exactly when response_type='decline'")
-        if self.general_tips and (self.response_type != "answer" or self.safety != "none"):
-            raise ValueError("general_tips only on an answer with safety='none' (D38)")
+        if self.general_tips and (
+            self.response_type != "answer" or self.safety != "none" or self.fallback_used
+        ):
+            raise ValueError("general_tips only on a live answer with safety='none' (D38)")
         return self

@@ -192,5 +192,5 @@ def cycle_history(
         usual_cycle_days=_usual(lengths, 0) or None,
         usual_period_days=_usual(done, 0) or None,
         cycles_used=len(recent) if len(recent) >= MIN_OWN_CYCLES else 0,
-        source=sources.pop() if len(sources) == 1 else "mixed" if sources else "real",
+        source=sources.pop() if len(sources) == 1 else "mixed" if sources else "synthetic",
     )

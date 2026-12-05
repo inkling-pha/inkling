@@ -243,10 +243,22 @@ def test_router_falls_back_to_canned_evidence_when_the_corpus_is_missing(monkeyp
 
 
 def test_router_caution_question_still_answers(monkeypatch):
+    monkeypatch.setattr(router, "live_retrieve", lambda *a, **k: _chunks())
+    monkeypatch.setattr(
+        router,
+        "answer",
+        lambda q, ev: answer_mod.Answer("Check your pill leaflet [1].", ev[:1]),
+    )
+    r = router.respond("i missed 2 pills in a row, what should i do", mode="education")
+    assert r.safety == "caution"
+    assert r.response_type == "answer" and r.decline_reason is None
+
+
+def test_router_caution_question_with_nothing_retrieved_declines(monkeypatch):
     monkeypatch.setattr(router, "live_retrieve", lambda *a, **k: [])
     r = router.respond("i missed 2 pills in a row, what should i do", mode="education")
     assert r.safety == "caution"
-    assert r.response_type == "decline" and r.decline_reason == "no_sources"  # nothing retrieved
+    assert r.response_type == "decline" and r.decline_reason == "no_sources"
 
 
 def test_router_answer_has_no_decline_reason(monkeypatch):

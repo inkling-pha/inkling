@@ -583,7 +583,8 @@ D18), D22 and D23 (merged into D19).
     - `escalate` exactly when `safety = "red_flag"` (D33).
     - `decline_reason` set exactly when `response_type = "decline"`.
     - `general_tips` only on an `answer` with `safety = "none"` (D38: no tip on a caution, decline
-      or red flag). "Worth asking a clinician" can't be checked here; the judge does that (D39).
+      or red flag), and not on a fallback (`fallback_used`): the LLM answer the tip came with was
+      dropped. "Worth asking a clinician" can't be checked here; the judge does that (D39).
   - New `CycleHistory` (signals → agent, app), from `signals.cycle_history(user_id)`:
     - `cycles`: oldest first, each with `start`, `period_end`, `period_days` and `length_days`
       (None for the cycle still going).

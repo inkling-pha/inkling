@@ -84,10 +84,12 @@ def test_mode_can_be_both():
         {"safety": "caution"},
         {"response_type": "decline", "decline_reason": "no_sources"},
         {"response_type": "escalate", "safety": "red_flag", "escalation": {"reason": "t"}},
+        {"fallback_used": True},
     ],
 )
 def test_general_tips_only_on_a_plain_answer(changes):
-    """D38: no tip on a caution, a decline or a red flag."""
+    """D38: no tip on a caution, a decline or a red flag. Nor on a fallback, whose LLM answer
+    was dropped."""
     with pytest.raises(ValidationError):
         AgentResponse.model_validate(_response(general_tips=["rest"], **changes))
 
@@ -121,3 +123,9 @@ def test_cycle_history_lists_cycles_and_waits_for_two_of_her_own():
 def test_cycle_history_with_no_periods_is_empty():
     h = cycle.cycle_history("u", date(2026, 10, 10), {}, "synthetic")
     assert h.cycles == [] and h.usual_cycle_days is None and h.usual_period_days is None
+
+
+def test_cycle_history_with_nothing_stored_is_not_labeled_real(monkeypatch):
+    monkeypatch.setattr(cycle.store, "load_checkins", lambda *a: {})
+    monkeypatch.setattr(cycle.store, "data_sources", lambda u: set())
+    assert cycle.cycle_history("nobody", date(2026, 10, 10)).source == "synthetic"
