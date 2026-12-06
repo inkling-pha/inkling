@@ -1,4 +1,4 @@
-"""Real agent: fertility guard (D25) + red-flag/caution rules (D5) in front of retrieval.
+"""Real agent: fertility guard (D27, D43) + red-flag/caution rules (D5) in front of retrieval.
 
 Replaces agent.stub for "education" mode. Rules decide the safety level before anything else
 runs — a red flag never reaches retrieval or the LLM path (CLAUDE.md: rules decide first, the
@@ -74,13 +74,16 @@ def _red_flag_response(
     )
 
 
-def _fertility_decline(mode: Literal["education", "summary"], est) -> AgentResponse:
+def _fertility_decline(
+    mode: Literal["education", "summary"], est, safety_level: Literal["none", "caution"]
+) -> AgentResponse:
+    # A caution still shows: "missed two pills, when is it safe to have sex?" keeps missed_pills.
     return AgentResponse(
         mode=mode,
         text=DECLINE_TEXT,
         data_chips=[_phase_chip(est)],
-        uncertainty_note="Out of scope: no fertility-timing advice (D25).",
-        safety="none",
+        uncertainty_note="Out of scope: no fertility-timing advice (D27, D43).",
+        safety=safety_level,
     )
 
 
@@ -98,7 +101,7 @@ def respond(
         return _red_flag_response(mode, result)
 
     if is_fertility_timing(question):
-        return _fertility_decline(mode, est)
+        return _fertility_decline(mode, est, result.safety)
 
     if mode == "summary":
         return stub_respond(question, user_id, mode).model_copy(update={"safety": result.safety})
@@ -109,6 +112,8 @@ def respond(
         text, cited, fallback_used = CANNED_TEXT, evidence, True
     else:
         a = answer(question, evidence)
+        if a.decline_reason == "fertility_timing":  # the LLM or the output check caught it (D43)
+            return _fertility_decline(mode, est, result.safety)
         text, cited, fallback_used = a.text, a.cited, a.fallback_used
     return AgentResponse(
         mode=mode,

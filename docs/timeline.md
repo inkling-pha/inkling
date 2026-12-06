@@ -21,7 +21,7 @@ Status: **To do** · **In review** (PR open) · **Maybe** (only if time, D16) ·
 | Task | Status | PR |
 |---|---|---|
 | LLM-written education answers: code checks, regenerate once, fallback (D30, D31, D8) | In review | #15 |
-| Fertility guard: a broad pattern for questions and answers ("fertile day", "trying to get pregnant"), the narrow one for snippets so reviewed passages aren't dropped (D25) | To do | |
+| Fertility guard: intent rule for questions, LLM `decline_reason`, output check, narrower snippet check so reviewed passages aren't dropped (D27, D43) | In review | |
 | Context card + "Use my data in answers" opt-in (D14). Needs `CycleHistory` | To do | |
 | Labeled general tips, "not from our sources" (D38) | To do | |
 | Runtime judge, stricter-only (D39) | To do | |
@@ -216,7 +216,7 @@ Build a thin end-to-end slice first, then make each layer real. A polished UI ov
   - [x] IUD and implant pages indexed (CDC US SPR, NICHD): bleeding changes covered
   - [x] Source on whether the implant and copper IUD affect ovulation (FDA, pmid-34201123)
   - [x] Apply manifest exclusions in code (`EXCLUDE` in `rag/corpus.py`)
-  - [ ] Team: narrow `FERTILITY_TIMING` so the runtime guard stops dropping reviewed-and-kept passages
+  - [x] Runtime guard no longer drops reviewed-and-kept passages: snippets use their own narrower check (D43, 0 of 1,527 chunks dropped)
 
 **All**
 - [x] Team picks: output checks (D31: code checks at runtime, LLM judge offline only) and retrieval method (D12: BM25)
