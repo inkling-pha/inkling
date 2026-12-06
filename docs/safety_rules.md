@@ -66,7 +66,7 @@ spotting, brown (oxidized) blood.
 - Confirm the extraction-then-rules approach above matches what Selina's already building before
   anyone starts coding `agent/`'s router.
 
-v1 implemented in `agent/safety.py` (rules) and `agent/fertility_guard.py` (D25), wired through
+v1 implemented in `agent/safety.py` (rules) and `agent/fertility_guard.py` (D27, D43), wired through
 `agent/router.py`. Fact extraction there is v1 keyword matching, the fallback-safety-net option
 in D5 — swap for an LLM extractor once D14 (what reaches the LLM) is decided. Promoted to
 `decisions.md` as **D29** (D28 was taken by the confidence-display decision).

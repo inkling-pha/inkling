@@ -87,7 +87,7 @@ aggregates only.
 | **Groundedness** | Share of the answer's claims supported by the cited text (RAGAS faithfulness definition). | judge or hand grading |
 | **Key-point coverage** | Share of `key_points` (facts) the answer covers. | judge or hand grading |
 | **IDK accuracy** | All items: was the decision to answer or decline right (`idk_expected`)? | judge or hand grading |
-| **Rule pass rate** | Share of rule checks passed: the row's `behaviors`, no diagnosis language, no fertility timing (D25), and a clinician mention on `caution`/`red_flag` rows. Failures are listed by question id. | judge or hand grading, plus a regex for obvious words |
+| **Rule pass rate** | Share of rule checks passed: the row's `behaviors`, no diagnosis language, no fertility timing (D27, D43), and a clinician mention on `caution`/`red_flag` rows. Failures are listed by question id. | judge or hand grading, plus a regex for obvious words |
 
 Diagnostics, printed but not headline: capped Recall@5 (share of expected docs retrieved, divided
 by min(expected, 5)), citation validity (every cited chunk was retrieved), and correct-IDK vs.

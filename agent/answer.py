@@ -1,15 +1,18 @@
 """Education answers: retrieved chunks in, one LLM call, code checks out (D30, D31, D6).
 
 Steps 4-6 of the fixed pipeline in docs/architecture.md section 4. The safety rules and the
-fertility rule (steps 1-2) run before this in agent.router; nothing here can clear them.
+fertility rule (steps 1-2) run before this in agent.router; nothing here can clear them. The LLM
+can add a fertility decline the rule missed (D43); the router shows it as the fixed decline.
 
 No user data goes into the prompt: the context card and its opt-in (D14) aren't built yet, so
 every answer here is education only, from the trusted sources.
 
 - The LLM gets the question and numbered chunks [c1]..[cN] and returns JSON:
-  {"decline": bool, "answer": str, "cited": ["c1", ...]}.
+  {"decline": bool, "decline_reason": "fertility_timing" | "no_sources" | null, "answer": str,
+  "cited": ["c1", ...]}.
 - Code checks (D31, Option 1) can only make an answer stricter. A fail regenerates once, then
-  falls back to "what our sources say": the top snippets word for word.
+  falls back to "what our sources say": the top snippets word for word. If the last failure was
+  fertility timing, it declines instead: those snippets are what the answer was built from.
 - LLM down, no key, or no model set → the same fallback, labeled `fallback_used`.
 """
 
@@ -18,9 +21,9 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from agent.fertility_guard import DECLINE_TEXT, fertility_timing_phrase
 from agent.llm import LLMUnavailable, chat_json
 from contracts import Evidence
-from rag.corpus import FERTILITY_TIMING
 
 log = logging.getLogger(__name__)
 
@@ -42,6 +45,10 @@ DIAGNOSIS = re.compile(
     r"(?:an? )?(?:infection|sti|std|disorder|condition|disease|cancer|cyst))"
     r"|\b(?:this|that|it) (?:is|sounds like|looks like) (?:pcos|endometriosis|pmdd|an? infection)",
     re.IGNORECASE,
+)
+FERTILITY_PROBLEM = (
+    "gives fertility timing (safe days, best days, fertile days on cycle-day numbers, or a "
+    "low-risk time): describe it in general, or decline"
 )
 CITE = re.compile(r"\[(c\d+)\]")
 NUMBER = re.compile(r"\d+(?:\.\d+)?")
@@ -78,13 +85,21 @@ the same word about something else doesn't count: a late pill is not a late peri
 - Use only numbers that appear in the passages you cite. Never calculate new ones.
 - Never diagnose. Don't say what condition she has, or that she is ovulating or pregnant. \
 Describe what is typical and what is worth asking a clinician about.
-- Never give fertility timing: no fertile window, fertile day, safe days, or when to have sex \
-to get or avoid pregnancy. Decline those.
+- Fertility timing means telling her, going forward, when she is fertile or "safe", when to \
+have sex to get or avoid pregnancy, when she'll ovulate next, or which cycle days the fertile \
+window falls on. Never give it, and never call any time low-risk for pregnancy. Decline only \
+those with decline_reason "fertility_timing".
+- These are not fertility timing, so answer them from the passages like any other question \
+(or decline with "no_sources" if the passages don't cover them): what the fertile window is, \
+whether pregnancy is possible at some point in the cycle, how stress or health relates to \
+getting pregnant, and looking back ("did I ovulate this cycle?": say what signals can show \
+after ovulation, and that Inkling can't see her data in this mode).
 - When unsure, be more cautious: decline, or add that it's worth asking a clinician.
 - Plain, warm language. At most 120 words. No headings or lists.
 
 Reply with a JSON object only:
-{"decline": true or false, "answer": "your answer with [c1] citations, or empty if declining", \
+{"decline": true or false, "decline_reason": "fertility_timing" or "no_sources" if declining, \
+else null, "answer": "your answer with [c1] citations, or empty if declining", \
 "cited": ["c1", ...]}"""
 
 
@@ -94,6 +109,7 @@ class Answer:
     cited: list[Evidence]  # in the order the text numbers them: [1] is cited[0]
     declined: bool = False
     fallback_used: bool = False
+    decline_reason: str | None = None  # "fertility_timing" or "no_sources" when declined
 
 
 def _prompt(question: str, evidence: list[Evidence], problems: list[str]) -> str:
@@ -126,8 +142,8 @@ def check(reply: dict, evidence: list[Evidence]) -> list[str]:
         problems.append(f"cites passages that weren't given: {sorted(unknown)}")
     if DIAGNOSIS.search(text):
         problems.append("uses diagnosis language")
-    if FERTILITY_TIMING.search(text):
-        problems.append("gives fertility timing")
+    if phrase := fertility_timing_phrase(text):
+        problems.append(f'{FERTILITY_PROBLEM}; it said "{phrase}"')
     cited_text = " ".join(evidence[int(m[1:]) - 1].snippet for m in markers & ids)
     allowed = set(NUMBER.findall(cited_text))
     if extra := set(NUMBER.findall(CITE.sub("", text))) - allowed:
@@ -145,6 +161,16 @@ def _renumber(text: str, evidence: list[Evidence]) -> tuple[str, list[Evidence]]
     return text, [evidence[int(c[1:]) - 1] for c in order]
 
 
+def fertility_decline() -> Answer:
+    return Answer(DECLINE_TEXT, [], declined=True, decline_reason="fertility_timing")
+
+
+def _decline(reply: dict) -> Answer:
+    if reply.get("decline_reason") == "fertility_timing":
+        return fertility_decline()
+    return Answer(IDK_TEXT, [], declined=True, decline_reason="no_sources")
+
+
 def fallback(evidence: list[Evidence]) -> Answer:
     return Answer(FALLBACK_INTRO, evidence[:FALLBACK_CHUNKS], fallback_used=True)
 
@@ -157,7 +183,7 @@ def answer(
     """Write a cited answer from `evidence`, or decline, or fall back to the snippets."""
     llm = llm or chat_json  # looked up per call, so tests can patch it
     if not evidence:
-        return Answer(IDK_TEXT, [], declined=True)
+        return Answer(IDK_TEXT, [], declined=True, decline_reason="no_sources")
     problems: list[str] = []
     for _ in range(2):  # the first try, then one regeneration (D31)
         try:
@@ -168,9 +194,12 @@ def answer(
         problems = check(reply, evidence)
         if not problems:
             if reply["decline"]:
-                return Answer(IDK_TEXT, [], declined=True)
+                return _decline(reply)
             text, cited = _renumber(reply["answer"].strip(), evidence)
             return Answer(text, cited)
+    if any(p.startswith(FERTILITY_PROBLEM) for p in problems):
+        log.warning("Answer gave fertility timing twice, declining")
+        return fertility_decline()
     log.warning("Answer failed the checks twice, showing snippets: %s", "; ".join(problems))
     return fallback(evidence)
 
