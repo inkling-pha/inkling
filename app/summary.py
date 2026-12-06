@@ -6,6 +6,7 @@ or bar) until its meaning is validated in the Sprint 2 eval.
 """
 
 from datetime import date
+from typing import NamedTuple
 
 from contracts import DailyRecord, PhaseEstimate
 
@@ -17,6 +18,25 @@ PHASE_LABELS = {
     "unknown": "Phase unclear",
 }
 LIMIT = "An estimate, not a test. Accuracy not validated yet. Not for birth control or timing."
+# One label style for every data view: a Streamlit Markdown badge, so it works in any text element.
+SOURCE_BADGES = {
+    "synthetic": ":orange-badge[:material/science: Synthetic data]",
+    "real": ":green-badge[:material/check_circle: Real data]",
+    "mixed": ":violet-badge[:material/join: Real + synthetic data]",
+}
+
+
+def view_source(*sources: str) -> str:
+    """One source for a view built from several objects: the shared one, or "mixed"."""
+    distinct = set(sources)
+    if not distinct:
+        raise ValueError("a data view needs at least one source")
+    return distinct.pop() if len(distinct) == 1 else "mixed"
+
+
+def source_badge(*sources: str) -> str:
+    """The data-source label for a view, as Markdown. An unknown source fails loudly (KeyError)."""
+    return SOURCE_BADGES[view_source(*sources)]
 
 
 def long_date(d: date) -> str:
@@ -102,3 +122,86 @@ def today_summary(est: PhaseEstimate, records: list[DailyRecord]) -> tuple[str, 
         "Too early to tell",
         f"{streak or 'No'} warm night{'' if streak == 1 else 's'} isn’t a pattern yet. {level}",
     )
+
+
+# --- tap-to-ask ------------------------------------------------------------------------------
+# Tapping an insight opens Ask with that item quoted above the input, plus suggested questions.
+# The suggestions are fixed templates filled from the same data as the card: no LLM, the same for
+# every user. They never ask for fertility timing or a diagnosis (tests/test_app.py checks them
+# against the agent's own fertility guard and red-flag rules).
+
+TEMP_ABOVE = "What can make skin temp run above my usual?"
+TEMP_BELOW = "What can make skin temp run below my usual?"
+HOW_COUNTED = "How does Inkling work out my cycle day?"
+
+
+class AskTopic(NamedTuple):
+    """One tappable insight: a button that names the action, the quote, and suggested questions."""
+
+    action: str
+    quote: str
+    suggestions: tuple[str, ...]
+    source: str
+
+
+def card_topic(est: PhaseEstimate, records: list[DailyRecord]) -> AskTopic:
+    """The Today card's main action. Follows the same cases as today_summary."""
+    source = view_source(est.source, *(r.source for r in records))
+    headline, _ = today_summary(est, records)
+    if est.phase == "unknown":
+        return AskTopic(
+            "Ask what Inkling needs",
+            headline,
+            ("What does Inkling need to place me in my cycle?", HOW_COUNTED),
+            source,
+        )
+    streak = warm_streak(records)
+    if streak >= 2:
+        return AskTopic(
+            f"Ask about the {streak} warm nights",
+            headline,
+            (TEMP_ABOVE, "Can stress or poor sleep change my skin temp?"),
+            source,
+        )
+    label = phase_label(est)
+    return AskTopic(
+        f"Ask about “{label}”",
+        headline,
+        (f"What does “{label}” mean?", HOW_COUNTED),
+        source,
+    )
+
+
+def dial_topic(est: PhaseEstimate) -> AskTopic:
+    """The Cycle Clock: her cycle day and phase label."""
+    label = phase_label(est)
+    if est.cycle_day is None:
+        return AskTopic("Ask why my phase is unclear", label, (HOW_COUNTED,), est.source)
+    suggestions = [HOW_COUNTED, f"What does “{label}” mean?"]
+    if est.cycle_day >= 30:
+        suggestions.insert(0, f"Is it normal to reach day {est.cycle_day} without a period?")
+    return AskTopic(
+        f"Ask about Day {est.cycle_day}",
+        f"Day {est.cycle_day} · {label}",
+        tuple(suggestions),
+        est.source,
+    )
+
+
+def night_topic(record: DailyRecord) -> AskTopic:
+    """One night in the nights chart."""
+    day = short_date(record.date)
+    dev = record.skin_temp_dev_c
+    if dev is None:
+        quote = f"{day}: no skin temp recorded"
+        suggestions = ("Why might a night have no reading?",)
+    else:
+        quote = f"{day}: skin temp {dev:+.1f} °C vs your usual"
+        suggestions = (TEMP_ABOVE if dev >= 0 else TEMP_BELOW,)
+    return AskTopic(f"Ask about {day}", quote, suggestions, record.source)
+
+
+def all_suggestions(est: PhaseEstimate, records: list[DailyRecord]) -> set[str]:
+    """Every suggested question the app can show for this data, for tests."""
+    topics = [card_topic(est, records), dial_topic(est), *(night_topic(r) for r in records)]
+    return {q for t in topics for q in t.suggestions}

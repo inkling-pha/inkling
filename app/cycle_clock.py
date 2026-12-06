@@ -1,21 +1,13 @@
-"""Inline SVGs for the Cycle Clock and the nights chart. Plain strings, so no chart dependency."""
+"""Inline SVG for the Cycle Clock. A plain string, so no chart dependency."""
 
-from datetime import date, timedelta
+from datetime import timedelta
 from html import escape
 from math import cos, pi, sin
 
 from app.summary import phase_label, window_text
 from contracts import DailyRecord, PhaseEstimate
 
-INK, BODY, PLUM, WINE, TRACK, WARM, COOL = (
-    "#231c2a",
-    "#4e4558",
-    "#8a3a68",
-    "#7a1f3d",
-    "#ece7ef",
-    "#2f6f8f",
-    "#8d8297",
-)
+INK, BODY, PLUM, WINE, TRACK = "#231c2a", "#4e4558", "#8a3a68", "#7a1f3d", "#ece7ef"
 DEFAULT_DIAL_DAYS = 30  # the contract has no cycle length yet, so the dial is drawn at 30 days
 DIAL_ROOM_DAYS = 3  # past the default, keep room after today so it never lands back on Day 1
 
@@ -63,7 +55,7 @@ def cycle_clock_svg(est: PhaseEstimate, records: list[DailyRecord]) -> str:
     label = phase_label(est)
     alt = f"Cycle clock. {title}. {label}. Likely window: {window_text(est) or 'not enough data'}."
     return (
-        f'<svg viewBox="0 0 300 330" role="img" aria-label="{escape(alt)}" '
+        f'<svg class="cycle-clock" viewBox="0 0 300 330" role="img" aria-label="{escape(alt)}" '
         'style="width:100%;max-width:250px;display:block;margin:auto">'
         + "".join(parts)
         + f'<text x="150" y="20" text-anchor="middle" font-size="13" fill="{BODY}">Day 1</text>'
@@ -88,41 +80,3 @@ def _legend(has_window: bool) -> str:
         f'<rect x="58" y="312" width="18" height="10" rx="3" fill="{PLUM}"/>'
         f'<text x="82" y="322" font-size="14" fill="{BODY}">Likely window</text>' + today
     )
-
-
-def nights_svg(records: list[DailyRecord]) -> str:
-    """Skin temp vs. her usual, one column per night. Missing nights say so instead of showing 0."""
-    width, height, zero, scale = 320, 150, 70, 80  # scale: pixels per degree C
-    step = width / max(len(records), 1)
-    parts = [f'<line x1="0" x2="{width}" y1="{zero}" y2="{zero}" stroke="{COOL}"/>']
-    for i, r in enumerate(records):
-        cx = step * i + step / 2
-        label = _short(r.date)
-        parts.append(
-            f'<text x="{cx:.0f}" y="{height - 4}" text-anchor="middle" font-size="12" '
-            f'fill="{BODY}">{label}</text>'
-        )
-        dev = r.skin_temp_dev_c
-        if dev is None:
-            parts.append(
-                f'<text x="{cx:.0f}" y="{zero - 6}" text-anchor="middle" font-size="12" '
-                f'fill="{BODY}">no data</text>'
-            )
-            continue
-        h = max(abs(dev) * scale, 2)
-        y = zero - h if dev >= 0 else zero
-        color = WARM if dev >= 0 else COOL
-        parts.append(
-            f'<rect x="{cx - 16:.0f}" y="{y:.0f}" width="32" height="{h:.0f}" fill="{color}"/>'
-            f'<text x="{cx:.0f}" y="{y - 4 if dev >= 0 else y + h + 13:.0f}" text-anchor="middle" '
-            f'font-size="12" fill="{INK}">{dev:+.1f}</text>'
-        )
-    alt = "Skin temperature compared with her usual, in degrees C, by night."
-    return (
-        f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="{alt}" '
-        'style="width:100%;max-width:420px;display:block">' + "".join(parts) + "</svg>"
-    )
-
-
-def _short(d: date) -> str:
-    return f"{d:%b} {d.day}"
