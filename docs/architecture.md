@@ -71,7 +71,8 @@ One fixed pipeline. No classifier, no tool calling. Question types (her data, ed
 come from what the answer cites, so nothing has to route them.
 
 1. **Red-flag rules** (section 5). Hit → template escalation, stop.
-2. **Fertility rule** (D25). Hit → decline, stop.
+2. **Fertility rule** (D27, D43): timing for her is declined, education is answered. Hit → decline,
+   stop. The answer call and the output checks can also decline it; nothing clears a decline.
 3. **Context card** (section 6). Only if she opted in.
 4. **Query rewrite** (D37): one LLM call turns her question into search terms. Used for retrieval only.
 5. **Retrieve** from the trusted corpus, hybrid BM25 + embeddings (D37, section 8). Always.

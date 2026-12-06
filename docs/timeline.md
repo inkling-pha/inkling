@@ -21,7 +21,7 @@ Status: **To do** · **In review** (PR open) · **Maybe** (only if time, D16) ·
 | Task | Status | PR |
 |---|---|---|
 | LLM-written education answers: code checks, regenerate once, fallback (D30, D31, D8) | In review | #15 |
-| Fertility guard: intent rule for questions, LLM `decline_reason`, output check, narrower snippet check so reviewed passages aren't dropped (D27, D43) | In review | |
+| Fertility guard: intent rule for questions, LLM `decline_reason`, output check, narrower snippet check so reviewed passages aren't dropped (D27, D43) | In review | #23 |
 | Context card + "Use my data in answers" opt-in (D14). Needs `CycleHistory` | To do | |
 | Labeled general tips, "not from our sources" (D38) | To do | |
 | Runtime judge, stricter-only (D39) | To do | |

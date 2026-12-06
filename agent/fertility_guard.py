@@ -40,7 +40,14 @@ _PHRASES = re.compile(
     r"|\bmy (?:most )?fertile (?:days?|window|time|period)\b"
     r"|\b(?:am i|are we|i'?m) (?:most |still )?fertile\b"
     r"|\bovulation (?:calculator|calendar|predictor)\b"
-    r"|\bbest (?:days?|times?) to (?:try|conceive|get pregnant|have sex)\b",
+    r"|\bbest (?:days?|times?) to (?:try|conceive|get pregnant|have sex)\b"
+    # "When is it safe to have sex without a condom?" is timing even without "I" (RAG dev q052).
+    # Not "when is it safe to have sex after an IUD insertion?": that's recovery, not pregnancy.
+    r"|\b(?:when|what time|which days?)\b[^.?!]{0,30}\bsafe(?:st)?\b[^.?!]{0,30}\bsex\b"
+    r"[^.?!]{0,30}\b(?:without (?:a )?(?:condoms?|protection|birth control|getting pregnant)"
+    r"|pregnan\w*)"
+    r"|\b(?:when|what time|which days?)\b[^.?!]{0,30}\bsafe(?:st)?\b"
+    r"[^.?!]{0,30}\bunprotected sex\b",
     _I,
 )
 # A question about when ("when should we…", "which day…", "today"), not "when I have sex it hurts".

@@ -73,6 +73,8 @@ def test_strip_fertility_timing_drops_only_matching_snippets():
         "how soon after my period can I have sex without getting pregnant",
         "we're ttc. what day should we try this cycle?",
         "best time to get pregnant",
+        "when is it safe to have sex without a condom?",  # RAG dev q052: no "I", still timing
+        "when is it safe to have unprotected sex",
     ],
 )
 def test_fertility_timing_paraphrases_are_flagged(text):
@@ -91,6 +93,7 @@ def test_fertility_timing_paraphrases_are_flagged(text):
         "summarize this cycle for me",  # "this cycle" alone isn't timing
         "how was my temperature this cycle?",
         "did I ovulate this cycle?",  # looking back is allowed (D34)
+        "when is it safe to have sex after an IUD insertion?",  # recovery, not pregnancy
         "when did I ovulate last cycle?",
         "am I ovulating right now? my temp went up",  # a phase question (D34)
         "when I have sex it hurts, is that normal?",  # "when" that isn't a question
