@@ -4,6 +4,15 @@ primaryColor = "#8a3a68"
 backgroundColor = "#f7f5f8"
 secondaryBackgroundColor = "#ece7ef"
 textColor = "#231c2a"
+# Source badges ("Synthetic data", "Real data", "Real + synthetic data"). Darker than the defaults:
+# the default orange badge text was 2.96:1 on its background, below WCAG AA's 4.5:1 (slides-08
+# p.37). These measure 6.3-7.5:1.
+orangeTextColor = "#8a3d00"
+orangeBackgroundColor = "#fcefe3"
+greenTextColor = "#1d6531"
+greenBackgroundColor = "#e8f4ea"
+violetTextColor = "#5b3696"
+violetBackgroundColor = "#f1ecf8"
 
 [client]
 toolbarMode = "minimal"

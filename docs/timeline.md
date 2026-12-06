@@ -59,8 +59,11 @@ Status: **To do** · **In review** (PR open) · **Maybe** (only if time, D16) ·
 | Task | Status | PR |
 |---|---|---|
 | Trends tab: cycle-day overlay + by-date view with phase bands (D32) | To do | |
-| "Real vs synthetic" label on every data view | To do | |
-| UI polish for phone and laptop: layouts stack on narrow screens, charts and the Cycle Clock resize, chips and cards stay readable. Check each tab at phone width and desktop width | To do | |
+| "Real vs synthetic" label on every data view: one "Synthetic data" / "Real data" / "Real + synthetic data" badge, header follows the source, badge text meets WCAG AA | In review | |
+| UI polish for phone and laptop: layouts stack on narrow screens, charts and the Cycle Clock resize, chips and cards stay readable. Check each tab at phone width and desktop width | In review | |
+| Tap-to-ask: tap the card, the Cycle Clock or a night to open Ask with it quoted, plus template suggestions (no LLM) | In review | |
+| Check-in pop-up on first open, once per session; the Check-in tab stays for later (session-only until saving lands) | In review | |
+| Pass the tapped item to the agent as context, not in the question text (`respond()` takes only the question; card text like "follows ovulation" could trip the fertility guard). Needs an agent change | TBD | |
 | Save check-ins to the store + log a past period / "last period start" (D13, D15) | Maybe | |
 | Live Fitbit sync on app open, cached data if it fails, synthetic Maya stays the default (D6) | Maybe | |
 
@@ -241,7 +244,7 @@ RAG candidates (later, after the basic RAG works):
 - Link-only "read more" sources (Mayo Clinic, Cleveland Clinic, ACOG, Google Health help center, non-open-license papers): shown as links, never stored or cited as evidence. Needs a contract change (e.g. a `read_more` list on `AgentResponse`, since `Evidence` requires a snippet).
 
 UX candidates (not scheduled; raise at standup):
-- Select-to-ask: tap a card or number and ask about it; the app passes the item as `user_context`, so the user doesn't type the referent.
+- Select-to-ask: the tap-to-ask UI is in the App table. Still open: passing the item to the agent as `user_context`, and highlighting any text (needs a custom component).
 - Clarifying chips: when a question is ambiguous (e.g. "my discharge is a weird color"), offer option buttons (colors, amounts) instead of a follow-up question. Could also feed red-flag rules (D5).
 - Find care near me (`Escalation.nearby_care`, stretch per D33): the user enters a ZIP code and we look up OB-GYNs via the public NPI Registry API (no key). Caveats: NPI addresses can be stale or billing-only, and it doesn't show insurance or whether they take new patients. Pair it with static links (campus health, health-center finders) and a cached fallback for the demo.
 
