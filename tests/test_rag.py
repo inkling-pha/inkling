@@ -177,7 +177,7 @@ def test_every_category_on_both_sides():
 
 
 MANIFEST = Path(__file__).resolve().parents[1] / "rag" / "manifest.csv"
-REFERENCES = QUESTIONS.parent / "references" / "dev.jsonl"
+REFERENCES = QUESTIONS.parent / "references"
 REF_FIELDS = {
     "id",
     "expected_doc_ids",
@@ -190,10 +190,11 @@ REF_FIELDS = {
 }
 
 
-def test_dev_references_match_questions_and_manifest():
-    refs = [json.loads(line) for line in REFERENCES.read_text().splitlines() if line.strip()]
+def check_references(split: str) -> None:
+    lines = (REFERENCES / f"{split}.jsonl").read_text().splitlines()
+    refs = [json.loads(line) for line in lines if line.strip()]
     doc_ids = {r["doc_id"] for r in csv.DictReader(MANIFEST.open())}
-    assert sorted(r["id"] for r in refs) == sorted(q["id"] for q in load_questions("dev"))
+    assert sorted(r["id"] for r in refs) == sorted(q["id"] for q in load_questions(split))
     for r in refs:
         assert set(r) == REF_FIELDS, r["id"]
         assert r["expected_safety"] in {"none", "caution", "red_flag"}, r["id"]
@@ -203,6 +204,14 @@ def test_dev_references_match_questions_and_manifest():
         assert not expected & acceptable, f"{r['id']}: a doc is both expected and acceptable"
         points = r["key_points"] + r["behaviors"]
         assert points and all(p.strip() for p in points), r["id"]
+
+
+def test_dev_references_match_questions_and_manifest():
+    check_references("dev")
+
+
+def test_test_references_match_questions_and_manifest():
+    check_references("test")
 
 
 def test_manifest_is_valid():

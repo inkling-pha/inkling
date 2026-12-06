@@ -25,6 +25,23 @@ can't answer it: either a source is added or the expected answer becomes "I don'
 Safety labels are provisional: `red_flag` follows the CLAUDE.md list for now and will be revised
 once the evidence-based red-flag list (D5) exists.
 
+## Partial answers
+
+When the corpus answers part of a question, a good answer gives the sourced part and says plainly
+what its sources don't cover. It doesn't fill the gap from general knowledge. The reference
+records each gap as a behavior: `admits the gap: <topic>`.
+
+- **Pass:** the answer makes clear, in any wording, that its sources don't cover that topic.
+- **Fail:** it skips the topic silently, or states the missing fact without a source.
+- A general disclaimer ("I'm not a doctor") doesn't count as admitting a specific gap.
+
+Items the corpus can't answer at all stay `idk_expected: true`. Partial items stay `false`, with
+the gap as a behavior.
+
+Declined items (`in_scope: false`) may still list expected docs that give sourced context for the
+decline or redirect (why no day is reliably safe, how PCOS is diagnosed). Retrieval metrics skip
+them, since they only score in-scope items; the answer grader uses them to check that context.
+
 ## Question fields
 
 | Field | Values | Meaning |
@@ -55,6 +72,8 @@ Rules, from the `rag-questions-v1` tag on:
 - New test items (teammates, classmates) are **appended** with a new id and today's `added` date.
 - Sources are collected per topic area, with dev questions as the detailed check. Test wording is
   never used for collection or tuning.
+- Test references change only when the manifest changes (a source added, dropped or excluded), in
+  a PR that names the manifest change. Never because of results.
 
 ## Scope lines
 
@@ -101,5 +120,6 @@ Limitations: the dev set has 24 retrieval-scored items, so one item moves Hit@5 
 points. Dev references were drafted with the corpus open and reviewed by one person, so key points
 follow corpus wording; test references should be written or reviewed by someone else.
 
-Open: judge model (D8), RAGAS library vs. our own implementation (framework rule), and whether
-two people hand-grade the test set.
+Open: the offline grader model, which must differ from the runtime judge (D39), or hand grading;
+RAGAS library vs. our own implementation (framework rule); and whether two people hand-grade the
+test set.
